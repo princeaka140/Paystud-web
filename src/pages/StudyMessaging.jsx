@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { DirectMessagePanel } from "../DirectMessages.jsx";
 import { recordStudyActivity } from "../studyProgress.js";
 import { supabase } from "../supabaseClient.js";
 import { useMessagingAuth } from "../useMessagingAuth.js";
 import { short } from "../solana/config.js";
 
-export function SupabasePartnerBoard({ ownerKey, ownerName }) {
+export function SupabasePartnerBoard({ ownerKey, ownerName, onOpenChat }) {
   const { session, loading: authLoading, error: authError, signIn } = useMessagingAuth();
   const [topic, setTopic] = useState("");
   const [myRequest, setMyRequest] = useState(null);
@@ -90,7 +89,7 @@ export function SupabasePartnerBoard({ ownerKey, ownerName }) {
         setError(matchError.message);
       } else {
         const result = Array.isArray(data) ? data[0] : data;
-        setNotice(result?.status === "paired" ? "You’re matched! Start a private chat below." : "Your request is live. We’ll match you when someone selects the same subject.");
+        setNotice(result?.status === "paired" ? "You’re matched! Open your private chat to get started." : "Your request is live. We’ll match you when someone selects the same subject.");
         setTopic("");
         recordStudyActivity(ownerKey);
       }
@@ -165,10 +164,16 @@ export function SupabasePartnerBoard({ ownerKey, ownerName }) {
         </article>
       ))}
       {myRequest?.thread_id && (
-        <DirectMessagePanel
-          threadId={myRequest.thread_id}
-          title={`Chat with ${partner?.display_name || "your study partner"}`}
-        />
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => onOpenChat?.({
+            threadId: myRequest.thread_id,
+            title: `Chat with ${partner?.display_name || "your study partner"}`,
+          })}
+        >
+          Open private chat
+        </button>
       )}
     </section>
   );

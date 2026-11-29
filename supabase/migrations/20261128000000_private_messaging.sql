@@ -7,6 +7,7 @@ create table public.wallet_profiles (
 alter table public.wallet_profiles enable row level security;
 revoke all on public.wallet_profiles from anon, authenticated;
 grant select on public.wallet_profiles to authenticated;
+grant select on public.wallet_profiles to service_role;
 
 create policy "Users can read their own wallet identity"
   on public.wallet_profiles for select to authenticated
@@ -59,6 +60,7 @@ create table public.dm_threads (
 alter table public.dm_threads enable row level security;
 revoke all on public.dm_threads from anon, authenticated;
 grant select on public.dm_threads to authenticated;
+grant select, insert, update on public.dm_threads to service_role;
 
 create table public.study_partner_requests (
   user_id uuid primary key references auth.users (id) on delete cascade,

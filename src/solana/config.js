@@ -17,6 +17,7 @@ export const NO_SHOW_WINDOW = 24 * 60 * 60;
 export const REVIEW_WINDOW = 72 * 60 * 60;
 
 export const txUrl = (sig) => `https://explorer.solana.com/tx/${sig}?cluster=devnet`;
+export const paystudTxPath = (sig) => `/Paystud-Explorer/${encodeURIComponent(sig)}`;
 export const addrUrl = (a) => `https://explorer.solana.com/address/${a}?cluster=devnet`;
 export const short = (a) => { const s = a.toString(); return `${s.slice(0, 4)}…${s.slice(-4)}`; };
 export const toUnits = (ui) => Math.round(Number(ui) * 10 ** TOKEN_DECIMALS);

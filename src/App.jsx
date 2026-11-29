@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useChain } from "./ChainContext.jsx";
-import { short } from "./solana/config.js";
+import { paystudTxPath, short } from "./solana/config.js";
 import Groups from "./pages/Groups.jsx";
 import Explore from "./pages/Explore.jsx";
 import Home from "./pages/Home.jsx";
@@ -16,6 +16,15 @@ import Wallet from "./pages/Wallet.jsx";
 import { readCommunityData, subscribeToCommunity } from "./studyCommunity.js";
 
 const TABS = [["home", "Home"], ["explore", "Explore"], ["resources", "Resources"], ["learn", "Tutors"], ["teach", "Teach"], ["study", "Study"], ["groups", "Groups"], ["track", "Track"], ["wallet", "Wallet"]];
+const ChatPage = lazy(() => import("./pages/ChatPage.jsx"));
+
+function safeDecodePathPart(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return "";
+  }
+}
 
 function MenuToggle({ open, onClick, controls, label }) {
   return (
@@ -76,6 +85,9 @@ export default function App() {
   const explorerMatch = pathname.match(/^\/paystud-explorer(?:\/([^/]+))?\/?$/i);
   const isExplorerRoute = !!explorerMatch;
   const explorerSignature = explorerMatch?.[1] || "";
+  const chatMatch = pathname.match(/^\/chat\/(session|thread)\/([^/]+)\/?$/i);
+  const chatIdentifier = chatMatch ? safeDecodePathPart(chatMatch[2]) : "";
+  const chatTitle = new URLSearchParams(window.location.search).get("title") || "Private chat";
 
   useEffect(() => {
     const handlePopState = () => {
@@ -160,8 +172,35 @@ export default function App() {
   };
 
   const openExplorerTransaction = (signature) => {
-    window.history.pushState({}, "", `/Paystud-Explorer/${encodeURIComponent(signature)}`);
+    window.history.pushState({}, "", paystudTxPath(signature));
     setPathname(window.location.pathname);
+    window.scrollTo(0, 0);
+  };
+
+  const openChat = ({ sessionOfferAddress, threadId, title }) => {
+    const type = sessionOfferAddress ? "session" : "thread";
+    const identifier = sessionOfferAddress || threadId;
+    if (!identifier) return;
+    const query = new URLSearchParams({ title: title || "Private chat" });
+    window.history.pushState(
+      { paystudChat: true, paystudReturnTab: tab },
+      "",
+      `/chat/${type}/${encodeURIComponent(identifier)}?${query.toString()}`,
+    );
+    setPathname(window.location.pathname);
+    setNavOpen(false);
+    window.scrollTo(0, 0);
+  };
+
+  const closeChat = () => {
+    if (window.history.state?.paystudChat) {
+      setTab(window.history.state.paystudReturnTab || "home");
+      window.history.back();
+      return;
+    }
+    window.history.pushState({}, "", "/");
+    setPathname("/");
+    setTab("home");
     window.scrollTo(0, 0);
   };
 
@@ -204,6 +243,27 @@ export default function App() {
           />
         </main>
       </div>
+    );
+  }
+
+  if (chatMatch && chain.connected) {
+    if (!chatIdentifier) {
+      return (
+        <main className="full-chat-page full-chat-error">
+          <p role="alert">This chat link is invalid.</p>
+          <button className="btn" type="button" onClick={closeChat}>Back to PayStud</button>
+        </main>
+      );
+    }
+    return (
+      <Suspense fallback={<main className="full-chat-page"><p className="muted">Opening chat…</p></main>}>
+        <ChatPage
+          sessionOfferAddress={chatMatch[1].toLowerCase() === "session" ? chatIdentifier : undefined}
+          threadId={chatMatch[1].toLowerCase() === "thread" ? chatIdentifier : undefined}
+          title={chatTitle}
+          onBack={closeChat}
+        />
+      </Suspense>
     );
   }
 
@@ -289,7 +349,7 @@ export default function App() {
         
         {TABS.map(([key]) => {
           const Page = pages[key];
-          return <section key={key} className={key === "home" ? "home-page" : ""} hidden={tab !== key}><Page setTab={setTab} /></section>;
+          return <section key={key} className={key === "home" ? "home-page" : ""} hidden={tab !== key}><Page setTab={setTab} onOpenChat={openChat} /></section>;
         })}
       </main>
     </>

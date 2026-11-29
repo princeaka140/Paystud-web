@@ -31,7 +31,7 @@ function TutorLine({ o, profiles, onOpenProfile }) {
 
 const STATUS_TONE = { booked: "blue", delivered: "amber", completed: "green", refunded: "neutral", open: "blue" };
 
-export default function Learn({ setTab }) {
+export default function Learn({ setTab, onOpenChat }) {
   const { publicKey, offers, profiles, program, act, busy, refresh, loading } = useChain();
   const [rate, setRate] = useState({});
   const [offerSearch, setOfferSearch] = useState("");
@@ -323,7 +323,7 @@ export default function Learn({ setTab }) {
                   {o.status === "completed" && o.rated && <p className="mint">Completed and rated. Thank you!</p>}
                   {o.status === "refunded" && <p className="muted">Refunded.</p>}
                   {["booked", "delivered", "completed"].includes(o.status) && (
-                    <SessionChatButton offerAddress={o.address.toBase58()} label="Message tutor" />
+                    <SessionChatButton offerAddress={o.address.toBase58()} label="Message tutor" onOpenChat={onOpenChat} />
                   )}
                 </article>
               );

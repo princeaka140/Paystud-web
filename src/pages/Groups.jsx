@@ -1,96 +1,262 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useChain } from "../ChainContext.jsx";
 import { short } from "../solana/config.js";
-import { readCommunityData, subscribeToCommunity, writeCommunityData } from "../studyCommunity.js";
+import { useMessagingAuth } from "../useMessagingAuth.js";
+import {
+  createStudyGroup,
+  importLegacyStudyGroups,
+  joinStudyGroup,
+  leaveStudyGroup,
+  listStudyGroupMessages,
+  listStudyGroups,
+  sendStudyGroupMessage,
+  supabase,
+  supabaseConfigured,
+} from "../studyGroups.js";
 
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 export default function Groups() {
   const { publicKey, myProfile } = useChain();
-  const ownerKey = publicKey?.toBase58() || "local-student";
+  const { session, loading: authLoading, error: authError, signIn } = useMessagingAuth();
+  const ownerKey = publicKey?.toBase58() || "";
   const ownerName = myProfile?.name || (publicKey ? short(publicKey) : "Student");
-  const [community, setCommunity] = useState(readCommunityData);
+  const [groups, setGroups] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [messageCursor, setMessageCursor] = useState(null);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
   const [activeGroupId, setActiveGroupId] = useState("");
   const [creating, setCreating] = useState(false);
+  const [loadingGroups, setLoadingGroups] = useState(true);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [name, setName] = useState("");
   const [topic, setTopic] = useState("");
   const [messageDraft, setMessageDraft] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => subscribeToCommunity(() => setCommunity(readCommunityData())), []);
-  const saveCommunity = (next) => {
-    writeCommunityData(next);
-    setCommunity(next);
+  const refreshGroups = useCallback(async () => {
+    const updatedGroups = await listStudyGroups();
+    setGroups(updatedGroups);
+    return updatedGroups;
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!supabaseConfigured || !supabase) {
+      setError("Shared study groups need a configured Supabase project and publishable key.");
+      setLoadingGroups(false);
+      return undefined;
+    }
+
+    const loadGroups = async () => {
+      try {
+        if (session) await importLegacyStudyGroups(ownerKey);
+        const updatedGroups = await listStudyGroups();
+        if (active) {
+          setGroups(updatedGroups);
+          setError("");
+        }
+      } catch (loadError) {
+        if (active) setError(`Couldn't load shared groups. Apply the shared study groups migration and check Supabase settings. ${loadError?.message || String(loadError)}`);
+      } finally {
+        if (active) setLoadingGroups(false);
+      }
+    };
+
+    const channel = supabase
+      .channel("paystud-public-study-groups")
+      .on("postgres_changes", { event: "*", schema: "public", table: "study_groups" }, () => {
+        loadGroups();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "study_group_members" }, () => {
+        loadGroups();
+      })
+      .subscribe((status) => {
+        if (active && (status === "CHANNEL_ERROR" || status === "TIMED_OUT")) {
+          setError("Live group updates are unavailable. Check that the study group tables are enabled for Supabase Realtime.");
+        }
+      });
+
+    loadGroups();
+    return () => {
+      active = false;
+      supabase.removeChannel(channel);
+    };
+  }, [ownerKey, refreshGroups, session]);
+
+  useEffect(() => {
+    let active = true;
+    if (!activeGroupId || !supabaseConfigured || !supabase) {
+      setMessages([]);
+      setMessageCursor(null);
+      setHasOlderMessages(false);
+      return undefined;
+    }
+
+    setMessages([]);
+    setLoadingMessages(true);
+    const loadMessages = async () => {
+      try {
+        const page = await listStudyGroupMessages(activeGroupId);
+        if (active) {
+          setMessages((current) => {
+            const messagesById = new Map(page.messages.map((message) => [message.id, message]));
+            current
+              .filter((message) => message.groupId === activeGroupId)
+              .forEach((message) => messagesById.set(message.id, message));
+            return [...messagesById.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+          });
+          setMessageCursor(page.cursor);
+          setHasOlderMessages(page.hasOlder);
+          setError("");
+        }
+      } catch (loadError) {
+        if (active) setError(`Couldn't load group messages. ${loadError?.message || String(loadError)}`);
+      } finally {
+        if (active) setLoadingMessages(false);
+      }
+    };
+
+    const channel = supabase
+      .channel(`paystud-group-messages-${activeGroupId}`)
+      .on("postgres_changes", {
+        event: "INSERT",
+        schema: "public",
+        table: "study_group_messages",
+        filter: `group_id=eq.${activeGroupId}`,
+      }, ({ new: row }) => {
+        const message = {
+          id: row.id,
+          groupId: row.group_id,
+          ownerKey: row.owner_wallet,
+          ownerName: row.owner_name,
+          text: row.body,
+          createdAt: Date.parse(row.created_at),
+        };
+        setMessages((current) => current.some((item) => item.id === message.id)
+          ? current
+          : [...current, message].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)));
+      })
+      .subscribe((status) => {
+        if (active && (status === "CHANNEL_ERROR" || status === "TIMED_OUT")) {
+          setError("Live messages are unavailable. Check that group messages are enabled for Supabase Realtime.");
+        }
+      });
+
+    loadMessages();
+    return () => {
+      active = false;
+      supabase.removeChannel(channel);
+    };
+  }, [activeGroupId]);
+
+  const activeGroup = groups.find((group) => group.id === activeGroupId && group.memberKeys.includes(ownerKey));
+  const joinedGroups = groups.filter((group) => group.memberKeys.includes(ownerKey));
+
+  const ensureMessagingSession = async () => {
+    if (session) return true;
+    if (!ownerKey) {
+      setError("Connect a wallet before joining a group.");
+      return false;
+    }
+    return !!(await signIn());
   };
 
-  const activeGroup = community.groups.find((group) => group.id === activeGroupId && group.memberKeys.includes(ownerKey));
-  const joinedGroups = community.groups.filter((group) => group.memberKeys.includes(ownerKey));
-
-  const createGroup = (event) => {
+  const createGroup = async (event) => {
     event.preventDefault();
     if (!name.trim() || !topic.trim()) return setError("Add a group name and study focus.");
-    const group = {
-      id: makeId(),
-      name: name.trim(),
-      topic: topic.trim(),
-      ownerKey,
-      ownerName,
-      memberKeys: [ownerKey],
-      memberNames: { [ownerKey]: ownerName },
-      messages: [],
-      createdAt: Date.now(),
-    };
-    saveCommunity({ ...community, groups: [group, ...community.groups] });
-    setActiveGroupId(group.id);
-    setName("");
-    setTopic("");
-    setCreating(false);
+    if (!ownerKey) return setError("Connect a wallet before creating a group.");
+    if (!(await ensureMessagingSession())) return;
+    setSaving(true);
     setError("");
-  };
-
-  const enterGroup = (group) => {
-    if (!group.memberKeys.includes(ownerKey)) {
-      saveCommunity({
-        ...community,
-        groups: community.groups.map((item) => item.id === group.id ? {
-          ...item,
-          memberKeys: [...item.memberKeys, ownerKey],
-          memberNames: { ...item.memberNames, [ownerKey]: ownerName },
-        } : item),
-      });
+    try {
+      const id = makeId();
+      await createStudyGroup({ id, name: name.trim(), topic: topic.trim(), ownerWallet: ownerKey, ownerName });
+      await refreshGroups();
+      setActiveGroupId(id);
+      setName("");
+      setTopic("");
+      setCreating(false);
+    } catch (createError) {
+      setError(`Couldn't create the shared group. ${createError?.message || String(createError)}`);
+    } finally {
+      setSaving(false);
     }
-    setActiveGroupId(group.id);
-    setMessageDraft("");
+  };
+
+  const enterGroup = async (group) => {
+    if (!ownerKey) return setError("Connect a wallet before joining a group.");
+    if (!(await ensureMessagingSession())) return;
+    setSaving(true);
     setError("");
+    try {
+      await joinStudyGroup(group.id, ownerKey, ownerName);
+      await refreshGroups();
+      setActiveGroupId(group.id);
+      setMessageDraft("");
+    } catch (joinError) {
+      setError(`Couldn't join the group. ${joinError?.message || String(joinError)}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const leaveGroup = () => {
+  const leaveGroup = async () => {
     if (!activeGroup) return;
-    saveCommunity({
-      ...community,
-      groups: community.groups.map((group) => group.id === activeGroup.id ? {
-        ...group,
-        memberKeys: group.memberKeys.filter((key) => key !== ownerKey),
-        memberNames: Object.fromEntries(Object.entries(group.memberNames || {}).filter(([key]) => key !== ownerKey)),
-      } : group),
-    });
-    setActiveGroupId("");
-    setMessageDraft("");
+    if (!(await ensureMessagingSession())) return;
+    setSaving(true);
+    setError("");
+    try {
+      await leaveStudyGroup(activeGroup.id, ownerKey);
+      await refreshGroups();
+      setActiveGroupId("");
+      setMessageDraft("");
+    } catch (leaveError) {
+      setError(`Couldn't leave the group. ${leaveError?.message || String(leaveError)}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const sendMessage = (event) => {
+  const loadOlderMessages = async () => {
+    if (!activeGroup || !messageCursor || loadingOlder) return;
+    setLoadingOlder(true);
+    setError("");
+    try {
+      const page = await listStudyGroupMessages(activeGroup.id, messageCursor);
+      setMessages((current) => {
+        const existing = new Set(current.map((message) => message.id));
+        return [...page.messages.filter((message) => !existing.has(message.id)), ...current];
+      });
+      setMessageCursor(page.cursor);
+      setHasOlderMessages(page.hasOlder);
+    } catch (loadError) {
+      setError(`Couldn't load earlier messages. ${loadError?.message || String(loadError)}`);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const sendMessage = async (event) => {
     event.preventDefault();
     const text = messageDraft.trim();
-    if (!activeGroup || !text) return;
-    const message = { id: makeId(), ownerKey, ownerName, text, createdAt: Date.now() };
-    saveCommunity({
-      ...community,
-      groups: community.groups.map((group) => group.id === activeGroup.id
-        ? { ...group, messages: [...(group.messages || []), message] }
-        : group),
-    });
-    setMessageDraft("");
+    if (!activeGroup || !text || saving) return;
+    if (!(await ensureMessagingSession())) return;
+    setSaving(true);
     setError("");
+    try {
+      const message = await sendStudyGroupMessage({ groupId: activeGroup.id, ownerWallet: ownerKey, ownerName, text });
+      setMessages((current) => current.some((item) => item.id === message.id)
+        ? current
+        : [...current, message].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)));
+      setMessageDraft("");
+    } catch (sendError) {
+      setError(`Couldn't send the message. ${sendError?.message || String(sendError)}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleComposerKeyDown = (event) => {
@@ -100,7 +266,6 @@ export default function Groups() {
     }
   };
 
-  const messages = activeGroup?.messages || [];
   const memberNames = activeGroup?.memberNames || {};
 
   return (
@@ -115,6 +280,17 @@ export default function Groups() {
           {creating ? "Cancel" : "+ Create group"}
         </button>
       </header>
+
+      {error && <p className="groups-sync-error" role="alert">{error}</p>}
+      {authError && <p className="groups-sync-error" role="alert">{authError}</p>}
+      {supabaseConfigured && ownerKey && !session && (
+        <div className="groups-auth-notice">
+          <p>Verify wallet ownership once to join groups and send messages. This uses a wallet signature, not an on-chain transaction.</p>
+          <button type="button" className="violetbtn" onClick={() => signIn()} disabled={authLoading}>
+            {authLoading ? "Verifying wallet…" : "Verify wallet"}
+          </button>
+        </div>
+      )}
 
       {creating && (
         <form className="groups-create-panel" onSubmit={createGroup}>
@@ -131,7 +307,9 @@ export default function Groups() {
             </label>
           </div>
           {error && <p className="coral" role="alert">{error}</p>}
-          <button className="violetbtn" type="submit">Create group</button>
+          <button className="violetbtn" type="submit" disabled={saving || !ownerKey || !supabaseConfigured}>
+            {saving ? "Creating…" : "Create group"}
+          </button>
         </form>
       )}
 
@@ -157,10 +335,19 @@ export default function Groups() {
             <header className="groups-conversation-header">
               <div className="groups-avatar">{activeGroup.name[0]?.toUpperCase() || "G"}</div>
               <div><h2>{activeGroup.name}</h2><p>{activeGroup.topic} · {activeGroup.memberKeys.length} members</p></div>
-              <button type="button" className="groups-leave-button" onClick={leaveGroup}>Leave group</button>
+              <button type="button" className="groups-leave-button" onClick={leaveGroup} disabled={saving}>
+                {saving ? "Please wait…" : "Leave group"}
+              </button>
             </header>
             <div className="groups-messages" role="log" aria-label={`${activeGroup.name} messages`} aria-live="polite">
-              {messages.length === 0 ? (
+              {hasOlderMessages && (
+                <button className="groups-load-older" type="button" onClick={loadOlderMessages} disabled={loadingOlder}>
+                  {loadingOlder ? "Loading earlier messages…" : "Load earlier messages"}
+                </button>
+              )}
+              {loadingMessages ? (
+                <p className="muted" role="status">Loading saved messages…</p>
+              ) : messages.length === 0 ? (
                 <div className="groups-empty-chat">
                   <span aria-hidden="true">✦</span>
                   <strong>Welcome to {activeGroup.name}</strong>
@@ -190,7 +377,9 @@ export default function Groups() {
                 onChange={(e) => setMessageDraft(e.target.value)}
                 onKeyDown={handleComposerKeyDown}
               />
-              <button className="violetbtn" type="submit" disabled={!messageDraft.trim()}>Send</button>
+              <button className="violetbtn" type="submit" disabled={!messageDraft.trim() || saving || !ownerKey}>
+                {saving ? "Sending…" : "Send"}
+              </button>
             </form>
           </section>
 
@@ -211,18 +400,20 @@ export default function Groups() {
         <section className="groups-directory">
           <div className="groups-directory-heading">
             <div><p className="eyebrow">COMMUNITY DIRECTORY</p><h2>Find a group to join</h2></div>
-            <span>{community.groups.length} groups</span>
+            <span>{groups.length} groups</span>
           </div>
-          {community.groups.length === 0 ? (
+          {loadingGroups ? (
+            <p className="muted" role="status">Loading shared groups…</p>
+          ) : groups.length === 0 ? (
             <div className="groups-directory-empty">
               <span aria-hidden="true">✦</span>
               <h3>Your next study group starts here</h3>
-              <p>Create a community and invite learners to study together.</p>
-              <button className="violetbtn" type="button" onClick={() => setCreating(true)}>Create a group</button>
+              <p>{supabaseConfigured ? "Create a community and invite learners to study together." : "Configure the shared community service to browse or create groups."}</p>
+              <button className="violetbtn" type="button" onClick={() => setCreating(true)} disabled={!supabaseConfigured || !ownerKey}>Create a group</button>
             </div>
           ) : (
             <div className="groups-directory-grid">
-              {community.groups.map((group) => {
+              {groups.map((group) => {
                 const joined = group.memberKeys.includes(ownerKey);
                 return (
                   <article className="groups-directory-card" key={group.id}>
@@ -232,7 +423,7 @@ export default function Groups() {
                       <p>{group.topic}</p>
                       <small>Started by {group.ownerName || short(group.ownerKey)} · {group.memberKeys.length} member{group.memberKeys.length === 1 ? "" : "s"}</small>
                     </div>
-                    <button className={joined ? "alt" : "violetbtn"} type="button" onClick={() => enterGroup(group)}>
+                    <button className={joined ? "alt" : "violetbtn"} type="button" onClick={() => enterGroup(group)} disabled={saving || !ownerKey}>
                       {joined ? "Open group" : "Join group"}
                     </button>
                   </article>
@@ -242,7 +433,7 @@ export default function Groups() {
           )}
         </section>
       )}
-      <p className="groups-storage-note">Groups and messages are stored in this browser on this device.</p>
+      <p className="groups-storage-note">Public group chats sync live across devices and are saved so members can return to the conversation.</p>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useChain } from "../ChainContext.jsx";
-import { TOKEN_SYMBOL, addrUrl, txUrl, short } from "../solana/config.js";
+import { TOKEN_SYMBOL, addrUrl, paystudTxPath, short } from "../solana/config.js";
 import Icon from "../icons.jsx";
 
 export default function Wallet() {
@@ -64,7 +64,7 @@ export default function Wallet() {
               <li key={i}>
                 <div>
                   <strong>{h.t}</strong>
-                  <a className="sig" href={txUrl(h.s)} target="_blank" rel="noreferrer">{short(h.s)} · view on explorer</a>
+                  <a className="sig" href={paystudTxPath(h.s)}>{short(h.s)} · view on explorer</a>
                 </div>
                 {h.a && <span className="num tx-amount">{h.a}</span>}
               </li>

@@ -302,7 +302,7 @@ function PartnerBoard(props) {
   );
 }
 
-export default function Study() {
+export default function Study({ onOpenChat }) {
   const { publicKey, myProfile } = useChain();
   const ownerKey = publicKey?.toBase58() || "local-student";
   const ownerName = myProfile?.name || (publicKey ? short(publicKey) : "Student");
@@ -341,7 +341,7 @@ export default function Study() {
       </div>
       {mode === "questions" && <QuestionBoard community={community} saveCommunity={saveCommunity} ownerKey={ownerKey} ownerName={ownerName} />}
       {mode === "partners" && (
-        <PartnerBoard community={community} saveCommunity={saveCommunity} ownerKey={ownerKey} ownerName={ownerName} />
+        <PartnerBoard community={community} saveCommunity={saveCommunity} ownerKey={ownerKey} ownerName={ownerName} onOpenChat={onOpenChat} />
       )}
       {mode === "labs" && <SimulationBoard community={community} saveCommunity={saveCommunity} ownerKey={ownerKey} />}
       <p className="study-storage-note">

@@ -34,6 +34,23 @@ function decodeSessionParticipants(data: Uint8Array) {
   };
 }
 
+function requestState(request: Record<string, unknown>, walletAddress: string) {
+  if (request.sender_wallet === walletAddress) {
+    return {
+      requestState: "outgoing",
+      requestId: request.id,
+      otherWallet: request.recipient_wallet,
+    };
+  }
+  return {
+    requestState: "incoming",
+    requestId: request.id,
+    senderWallet: request.sender_wallet,
+    initialMessage: request.initial_message,
+    createdAt: request.created_at,
+  };
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return response(405, { error: "Method not allowed." });
@@ -57,15 +74,21 @@ Deno.serve(async (request) => {
     if (userError || !userData.user) return response(401, { error: "Your messaging session is invalid. Sign in again." });
 
     const payload = await request.json();
+    const action = payload?.action || "open";
+    if (!["open", "send_request", "accept_request", "decline_request"].includes(action)) {
+      return response(400, { error: "This chat action is not supported." });
+    }
     if (typeof payload?.offerAddress !== "string") {
       return response(400, { error: "A Solana offer address is required." });
     }
+
     let offerAddress: PublicKey;
     try {
       offerAddress = new PublicKey(payload.offerAddress);
     } catch {
       return response(400, { error: "The Solana offer address is invalid." });
     }
+
     const serviceClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
@@ -97,18 +120,129 @@ Deno.serve(async (request) => {
       return response(403, { error: "Only the student and tutor for this session can open its chat." });
     }
 
-    const otherWallet = walletAddress === participants.student ? participants.tutor : participants.student;
-    const { data: otherProfile, error: otherError } = await serviceClient
-      .from("wallet_profiles")
-      .select("user_id")
-      .eq("wallet_address", otherWallet)
+    const { data: existingThread, error: existingThreadError } = await serviceClient
+      .from("dm_threads")
+      .select("id, participant_a, participant_b")
+      .eq("kind", "tutor_session")
+      .eq("reference_id", offerAddress.toBase58())
       .maybeSingle();
-    if (otherError) throw otherError;
-    if (!otherProfile) {
-      return response(409, { error: "The other participant needs to sign in to PayStud messaging before this chat can start." });
+    if (existingThreadError) throw existingThreadError;
+    if (existingThread) {
+      if (![existingThread.participant_a, existingThread.participant_b].includes(userData.user.id)) {
+        return response(403, { error: "Only session participants can open this chat." });
+      }
+      if (action !== "accept_request") {
+        return response(200, { threadId: existingThread.id });
+      }
     }
 
-    const userIds = [userData.user.id, otherProfile.user_id].sort();
+    const otherWallet = walletAddress === participants.student ? participants.tutor : participants.student;
+
+    if (action === "open" || action === "send_request") {
+      const { data: pendingRequest, error: pendingRequestError } = await serviceClient
+        .from("dm_message_requests")
+        .select("id, sender_wallet, recipient_wallet, initial_message, created_at")
+        .eq("offer_address", offerAddress.toBase58())
+        .eq("status", "pending")
+        .maybeSingle();
+      if (pendingRequestError) throw pendingRequestError;
+      if (pendingRequest) return response(200, requestState(pendingRequest, walletAddress));
+
+      if (action === "open") {
+        const { data: declinedRequest, error: declinedRequestError } = await serviceClient
+          .from("dm_message_requests")
+          .select("sender_wallet, recipient_wallet")
+          .eq("offer_address", offerAddress.toBase58())
+          .eq("status", "declined")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (declinedRequestError) throw declinedRequestError;
+        if (declinedRequest?.sender_wallet === walletAddress) {
+          return response(200, { requestState: "declined", otherWallet });
+        }
+        return response(200, { requestState: "compose", otherWallet });
+      }
+
+      const initialMessage = typeof payload?.message === "string" ? payload.message.trim() : "";
+      if (initialMessage.length < 1 || initialMessage.length > 4000) {
+        return response(400, { error: "Write a first message between 1 and 4000 characters." });
+      }
+      const { data: newRequest, error: insertRequestError } = await serviceClient
+        .from("dm_message_requests")
+        .insert({
+          offer_address: offerAddress.toBase58(),
+          sender_user_id: userData.user.id,
+          sender_wallet: walletAddress,
+          recipient_wallet: otherWallet,
+          initial_message: initialMessage,
+        })
+        .select("id, sender_wallet, recipient_wallet, initial_message, created_at")
+        .single();
+      if (insertRequestError) {
+        if (insertRequestError.code === "23505") {
+          const { data: concurrentRequest, error: concurrentRequestError } = await serviceClient
+            .from("dm_message_requests")
+            .select("id, sender_wallet, recipient_wallet, initial_message, created_at")
+            .eq("offer_address", offerAddress.toBase58())
+            .eq("status", "pending")
+            .maybeSingle();
+          if (concurrentRequestError) throw concurrentRequestError;
+          if (concurrentRequest) return response(200, requestState(concurrentRequest, walletAddress));
+        }
+        throw insertRequestError;
+      }
+      return response(200, requestState(newRequest, walletAddress));
+    }
+
+    if (typeof payload?.requestId !== "string") {
+      return response(400, { error: "A message request ID is required." });
+    }
+    const { data: messageRequest, error: messageRequestError } = await serviceClient
+      .from("dm_message_requests")
+      .select("id, sender_user_id, sender_wallet, recipient_wallet, initial_message, status, thread_id")
+      .eq("id", payload.requestId)
+      .eq("offer_address", offerAddress.toBase58())
+      .maybeSingle();
+    if (messageRequestError) throw messageRequestError;
+    if (!messageRequest) return response(404, { error: "This message request was not found." });
+    if (walletAddress !== messageRequest.recipient_wallet) {
+      return response(403, { error: "Only the message recipient can respond to this request." });
+    }
+
+    if (action === "decline_request") {
+      if (messageRequest.status === "accepted" && messageRequest.thread_id) {
+        return response(200, { threadId: messageRequest.thread_id });
+      }
+      if (messageRequest.status === "pending") {
+        const { error: declineError } = await serviceClient
+          .from("dm_message_requests")
+          .update({ status: "declined", responded_at: new Date().toISOString() })
+          .eq("id", messageRequest.id)
+          .eq("status", "pending");
+        if (declineError) throw declineError;
+      }
+      return response(200, { requestState: "declined" });
+    }
+
+    if (messageRequest.status === "declined") {
+      return response(409, { error: "This message request was declined." });
+    }
+    if (messageRequest.status === "accepted" && messageRequest.thread_id) {
+      return response(200, { threadId: messageRequest.thread_id });
+    }
+
+    const { data: senderProfile, error: senderProfileError } = await serviceClient
+      .from("wallet_profiles")
+      .select("wallet_address")
+      .eq("user_id", messageRequest.sender_user_id)
+      .maybeSingle();
+    if (senderProfileError) throw senderProfileError;
+    if (senderProfile?.wallet_address !== messageRequest.sender_wallet) {
+      return response(409, { error: "The sender's verified wallet is no longer available." });
+    }
+
+    const userIds = [userData.user.id, messageRequest.sender_user_id].sort();
     const { data: thread, error: threadError } = await serviceClient
       .from("dm_threads")
       .upsert({
@@ -120,9 +254,31 @@ Deno.serve(async (request) => {
       .select("id")
       .single();
     if (threadError) throw threadError;
+
+    const { error: initialMessageError } = await serviceClient
+      .from("dm_messages")
+      .upsert({
+        request_id: messageRequest.id,
+        thread_id: thread.id,
+        sender_id: messageRequest.sender_user_id,
+        body: messageRequest.initial_message,
+      }, { onConflict: "request_id", ignoreDuplicates: true });
+    if (initialMessageError) throw initialMessageError;
+
+    const { error: acceptError } = await serviceClient
+      .from("dm_message_requests")
+      .update({
+        status: "accepted",
+        thread_id: thread.id,
+        responded_at: new Date().toISOString(),
+      })
+      .eq("id", messageRequest.id)
+      .eq("status", "pending");
+    if (acceptError) throw acceptError;
     return response(200, { threadId: thread.id });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Couldn't open the session chat.";
+    console.error("open-session-chat failed:", error);
     return response(500, { error: message });
   }
 });

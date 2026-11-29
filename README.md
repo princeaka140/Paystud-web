@@ -51,17 +51,47 @@ A tutor cannot book their own session, so use two wallets (two browser profiles,
 
 Home balances and session counts, tutor profiles, and session offers are read from
 Solana devnet and refreshed every 15 seconds. The study streak is tracked per wallet
-in the current browser. Study questions, flashcards, Resources, Explore, and Groups
-remain frontend-only.
+in the current browser. Study questions, flashcards, Resources, and Explore remain
+frontend-only. Public study groups and chat messages sync live and persist in Supabase.
+
+# Public study groups
+
+Groups are shared across browsers using Supabase Postgres and Realtime; chat messages
+are public community content, not Solana transactions. Members verify wallet ownership
+with a signature before creating, joining, or messaging. To enable them:
+
+1. Enable the Solana Web3 provider in Supabase Auth.
+2. Add the exact frontend URL (including its trailing slash) to Supabase Auth's
+   Redirect URLs. Add each local, LAN, or production origin that users will open.
+3. Configure `VITE_SUPABASE_URL` and a Supabase publishable key in `.env.local`.
+4. Apply `supabase/migrations/20261128000000_private_messaging.sql`, then
+   `supabase/migrations/20261128000001_backfill_web3_wallet_profiles.sql`,
+   `supabase/migrations/20261128000002_grant_session_chat_service_role.sql`,
+   `supabase/migrations/20261128000003_tutor_chat_message_requests.sql`, then
+   `supabase/migrations/20261129000000_shared_study_groups.sql`.
+5. Ensure Realtime is enabled for the project's `supabase_realtime` publication.
+
+Existing groups from this browser are imported once after the remote project is
+configured. Message history remains in Supabase and older messages can be loaded in
+the group chat. Never expose a Supabase secret/service-role key in a `VITE_` variable.
+
 # Private messaging
 
 Study-partner matching and private DMs use Supabase. Tutor-session chats are available
-once an on-chain offer is booked and remain available after completion.
+once an on-chain offer is booked and remain available after completion. For a first
+message, the sender submits a request; the recipient can accept it to open the chat
+or decline it. The initial message becomes the first message in the chat after acceptance.
 
 1. Enable the Solana Web3 provider in Supabase Auth.
-2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local`.
-3. Apply `supabase/migrations/20261128000000_private_messaging.sql` to the project.
-4. Deploy `supabase/functions/open-session-chat` with the Supabase CLI.
+2. Add the exact frontend URL (including its trailing slash) to Supabase Auth's
+   Redirect URLs. Add each local, LAN, or production origin that users will open.
+3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local`.
+4. Apply `supabase/migrations/20261128000000_private_messaging.sql`, then
+   `supabase/migrations/20261128000001_backfill_web3_wallet_profiles.sql`, then
+   `supabase/migrations/20261128000002_grant_session_chat_service_role.sql`, then
+   `supabase/migrations/20261128000003_tutor_chat_message_requests.sql`.
+5. Link the Supabase CLI to this project, then deploy
+   `supabase/functions/open-session-chat` with `supabase functions deploy open-session-chat`.
 
 The browser only uses the publishable key. Never expose a Supabase service-role key
 in a `VITE_` variable or client-side code. The Edge Function verifies the booked

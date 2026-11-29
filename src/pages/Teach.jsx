@@ -11,7 +11,7 @@ const localInput = (ms) => { const d = new Date(ms - new Date().getTimezoneOffse
 
 const STATUS_TONE = { booked: "blue", delivered: "amber", completed: "green", refunded: "neutral", open: "blue" };
 
-export default function Teach() {
+export default function Teach({ onOpenChat }) {
   const { publicKey, myProfile, offers, act, busy } = useChain();
   const [name, setName] = useState("");
   const [form, setForm] = useState({ topic: "", price: 5, when: localInput(Date.now() + 2 * 3600 * 1000) });
@@ -141,7 +141,7 @@ export default function Teach() {
                     {o.status === "completed" && <p className="mint">Paid. {o.rated ? "Rated by the student." : "Awaiting rating."}</p>}
                     {o.status === "refunded" && <p className="muted">Refunded to the student.</p>}
                     {["booked", "delivered", "completed"].includes(o.status) && (
-                      <SessionChatButton offerAddress={o.address.toBase58()} label="Message student" />
+                      <SessionChatButton offerAddress={o.address.toBase58()} label="Message student" onOpenChat={onOpenChat} />
                     )}
                   </div>
                 </article>

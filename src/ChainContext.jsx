@@ -153,6 +153,7 @@ export function ChainProvider({ children }) {
   }, [program, refresh]);
 
   const myProfile = publicKey ? profiles[publicKey.toBase58()] || null : null;
+  const clearLastTx = useCallback(() => setLastTx(null), []);
   const escrow = useMemo(() => {
     if (!publicKey) return 0;
     return offers
@@ -161,6 +162,6 @@ export function ChainProvider({ children }) {
   }, [offers, publicKey]);
 
   const value = { connected: !!publicKey, publicKey, program, readProgram, offers, profiles, myProfile, solBal, tokenBal, escrow,
-    loading, busy, error, liveError, setError, lastTx, hist, act, refresh };
+    loading, busy, error, liveError, setError, setLiveError, lastTx, clearLastTx, hist, act, refresh };
   return <ChainContext.Provider value={value}>{children}</ChainContext.Provider>;
 }
