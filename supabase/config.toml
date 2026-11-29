@@ -1,0 +1,5 @@
+[auth.web3.solana]
+enabled = true
+
+[functions.open-session-chat]
+verify_jwt = true
