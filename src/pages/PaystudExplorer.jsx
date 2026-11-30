@@ -4,6 +4,7 @@ import { useConnection } from "@solana/wallet-adapter-react";
 import { useChain } from "../ChainContext.jsx";
 import { fetchOfferAtAddress, isOfferAccountData } from "../solana/program.js";
 import { PROGRAM_ID, TOKEN_SYMBOL, addrUrl, fromUnits, short, txUrl } from "../solana/config.js";
+import Icon from "../icons.jsx";
 
 const FEED_PAGE_SIZE = 50;
 
@@ -494,10 +495,11 @@ export default function PaystudExplorer({ signature, onOpenTransaction, onCloseT
   return (
     <div className="paystud-explorer page">
       <header className="explorer-intro">
-        <div>
-          <p className="eyebrow">PAYSTUD · DEVNET</p>
-          <h1>Blockchain explorer</h1>
-          <p>Inspect PayStud transactions, participants, instructions and balance changes.</p>
+        <div className="explorer-title-group">
+          <span className="explorer-title-icon"><Icon name="layers" size={26} /></span>
+          <div><h1>Blockchain explorer</h1>
+            <p>Inspect PayStud transactions, participants, instructions, and balance changes.</p>
+          </div>
         </div>
         <span className="explorer-network-pill"><i /> Solana Devnet</span>
       </header>
@@ -508,7 +510,7 @@ export default function PaystudExplorer({ signature, onOpenTransaction, onCloseT
           <div className="explorer-search-row">
             <input id="explorer-query" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Paste a signature or address" spellCheck="false" />
             <button className="btn btn-primary" type="submit" disabled={searching || !query.trim()}>
-              {searching ? "Searching…" : "Search"}
+              <Icon name="search" size={16} />{searching ? "Searching…" : "Search"}
             </button>
           </div>
           <p className="explorer-search-hint">Search a transaction signature for decoded activity, or an address to view its account and recent transactions.</p>

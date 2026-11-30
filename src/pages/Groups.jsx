@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import Icon from "../icons.jsx";
 import { useChain } from "../ChainContext.jsx";
 import { short } from "../solana/config.js";
 import { useMessagingAuth } from "../useMessagingAuth.js";
@@ -272,9 +273,8 @@ export default function Groups() {
     <div className="groups-page">
       <header className="groups-page-heading">
         <div>
-          <p className="eyebrow">PAYSTUD COMMUNITIES</p>
           <h1>Study groups</h1>
-          <p>Find your people, share ideas, and keep each other moving forward.</p>
+          <p>Join a group to share questions and plan study sessions together.</p>
         </div>
         <button className="violetbtn groups-create-button" type="button" onClick={() => { setCreating(!creating); setError(""); }}>
           {creating ? "Cancel" : "+ Create group"}
@@ -349,7 +349,7 @@ export default function Groups() {
                 <p className="muted" role="status">Loading saved messages…</p>
               ) : messages.length === 0 ? (
                 <div className="groups-empty-chat">
-                  <span aria-hidden="true">✦</span>
+                  <span><Icon name="chat" size={23} /></span>
                   <strong>Welcome to {activeGroup.name}</strong>
                   <p>Start the conversation with a question, resource, or study goal.</p>
                 </div>
@@ -406,8 +406,8 @@ export default function Groups() {
             <p className="muted" role="status">Loading shared groups…</p>
           ) : groups.length === 0 ? (
             <div className="groups-directory-empty">
-              <span aria-hidden="true">✦</span>
-              <h3>Your next study group starts here</h3>
+              <span><Icon name="users" size={23} /></span>
+              <h3>No study groups yet</h3>
               <p>{supabaseConfigured ? "Create a community and invite learners to study together." : "Configure the shared community service to browse or create groups."}</p>
               <button className="violetbtn" type="button" onClick={() => setCreating(true)} disabled={!supabaseConfigured || !ownerKey}>Create a group</button>
             </div>

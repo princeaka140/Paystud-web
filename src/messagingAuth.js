@@ -16,10 +16,10 @@ export async function getMessagingSession(walletAddress) {
   return profile?.wallet_address === walletAddress ? session : null;
 }
 
-export async function signInForMessaging(wallet, walletAddress) {
-  if (!supabaseConfigured) throw new Error("Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to enable private messaging.");
+export async function signInForMessaging(wallet, walletAddress, statement = "Sign in to PayStud messaging. This verifies wallet ownership and does not send a transaction.") {
+  if (!supabaseConfigured) throw new Error("Wallet verification requires the Supabase URL and publishable key.");
   if (!wallet?.connected || !wallet.publicKey || !wallet.signMessage) {
-    throw new Error("Connect a Solana wallet that supports message signing to use private messaging.");
+    throw new Error("Connect a Solana wallet that supports message signing.");
   }
   if (wallet.publicKey.toBase58() !== walletAddress) {
     throw new Error("The connected wallet changed. Reopen messaging and try again.");
@@ -27,7 +27,7 @@ export async function signInForMessaging(wallet, walletAddress) {
 
   const { data, error } = await supabase.auth.signInWithWeb3({
     chain: "solana",
-    statement: "Sign in to PayStud messaging. This verifies wallet ownership and does not send a transaction.",
+    statement,
     wallet,
   });
   if (error) throw error;

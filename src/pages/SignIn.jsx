@@ -1,26 +1,22 @@
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import Icon from "../icons.jsx";
+import LearningArt from "../LearningArt.jsx";
 
 export default function SignIn({ onBackToPreview }) {
   const { setVisible } = useWalletModal();
   return (
-    <div className="auth-layout">
-      <aside className="auth-intro">
-        <button className="auth-back" type="button" onClick={onBackToPreview}>← Back to preview</button>
-        <span className="brand-mark" aria-hidden="true">P</span>
-        <p className="eyebrow">YOUR WALLET IS YOUR ACCOUNT</p>
-        <h1>Learn together.<br />Grow together.</h1>
-        <p>Join a peer-learning community built for students and tutors.</p>
-      </aside>
-
-      <section className="auth-panel panel" aria-labelledby="auth-title">
-        <div className="auth-heading">
-          <p className="eyebrow">GET STARTED</p>
-          <h2 id="auth-title">Connect your wallet</h2>
-          <p>No passwords. Connect a Solana wallet to book sessions, teach, and get paid. PayStud is running on Solana devnet, so no real money is used.</p>
+    <section className="signin">
+      <button className="inline-action signin-back" type="button" onClick={onBackToPreview}><Icon name="back" size={16} />Back to PayStud</button>
+      <div className="signin-card">
+        <div className="signin-art" aria-hidden="true"><div className="print-grid" /><LearningArt /></div>
+        <div className="signin-content">
+          <span className="network-tag"><i aria-hidden="true" />Solana devnet</span>
+          <h1>Connect your wallet</h1>
+          <p>Your wallet is your PayStud account. Connect to book a session, offer tutoring, or join your study group.</p>
+          <button className="brand-action" type="button" onClick={() => setVisible(true)}><Icon name="wallet" size={18} />Choose a wallet <Icon name="arrow" size={17} /></button>
+          <p className="signin-note"><Icon name="help" size={18} /><span>Select Devnet in Phantom, Solflare, or Trust Wallet. Sessions on this network use test tokens.</span></p>
         </div>
-        <button className="auth-submit" type="button" onClick={() => setVisible(true)}>Connect wallet</button>
-        <p className="auth-notice">Use Phantom, Solflare, or Trust Wallet and switch it to Devnet. You can be a student and a tutor with the same wallet.</p>
-      </section>
-    </div>
+      </div>
+    </section>
   );
 }

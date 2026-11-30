@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Icon from "../icons.jsx";
+import PaidStudyGenerator from "../PaidStudyGenerator.jsx";
+import GeneratedLab from "./GeneratedLab.jsx";
 import { recordStudyActivity } from "../studyProgress.js";
 
 const G = 9.81;
@@ -281,7 +283,7 @@ function PopulationStage({ params, progress }) {
 
 /* ---------- board ---------- */
 
-export default function SimulationBoard({ community, saveCommunity, ownerKey }) {
+function PracticeLabs({ community, saveCommunity, ownerKey }) {
   const [type, setType] = useState("projectile");
   const [params, setParams] = useState(DEFAULTS);
   const [notice, setNotice] = useState("");
@@ -409,4 +411,14 @@ export default function SimulationBoard({ community, saveCommunity, ownerKey }) 
       </div>
     </section>
   );
+}
+
+export default function SimulationBoard(props) {
+  const [generated, setGenerated] = useState(null);
+  return <div className="study-labs">
+    {generated
+      ? <GeneratedLab key={generated.id} lab={generated.lab} onBack={() => setGenerated(null)} onRun={() => recordStudyActivity(props.ownerKey)} />
+      : <PaidStudyGenerator kind="simulation" onResult={(lab, id) => setGenerated({ lab, id })} />}
+    <details className="practice-labs"><summary>Free practice labs and saved setups</summary><PracticeLabs {...props} /></details>
+  </div>;
 }

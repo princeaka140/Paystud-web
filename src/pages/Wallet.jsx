@@ -10,9 +10,8 @@ export default function Wallet() {
     <div className="page">
       <header className="page-head">
         <div>
-          <p className="eyebrow">WALLET</p>
           <h1>Your wallet</h1>
-          <p className="muted">Balances, escrow, and on-chain activity for this session.</p>
+          <p className="muted">Your devnet balance pays for tutoring, AI flashcards and simulation labs. Find AI receipts under Previous purchases in each study tool.</p>
         </div>
         <div className="wallet-page-actions">
           <button className="btn" disabled={loading} onClick={refresh}><Icon name="refresh" size={15} /> {loading ? "Refreshing…" : "Refresh"}</button>
@@ -25,7 +24,7 @@ export default function Wallet() {
           <span className="stat-icon tone-blue"><Icon name="wallet" /></span>
           <span className="stat-label">Available</span>
           <strong className="stat-value num">{tokenBal}<small>{TOKEN_SYMBOL}</small></strong>
-          <span className="stat-foot">Ready to spend on sessions</span>
+          <span className="stat-foot">Available for sessions and AI study tools</span>
         </article>
         <article className="surface stat">
           <span className="stat-icon tone-green"><Icon name="lock" /></span>

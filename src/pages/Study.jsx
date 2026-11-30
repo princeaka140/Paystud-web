@@ -1,42 +1,24 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { generateFlashcards } from "../api.js";
+import PaidStudyGenerator from "../PaidStudyGenerator.jsx";
 import { useChain } from "../ChainContext.jsx";
 import { readCommunityData, subscribeToCommunity, writeCommunityData } from "../studyCommunity.js";
 import { recordStudyActivity } from "../studyProgress.js";
 import { supabaseConfigured } from "../supabaseConfig.js";
 import { short } from "../solana/config.js";
 import SimulationBoard from "./SimulationLabs.jsx";
+import Icon from "../icons.jsx";
 
 const MODES = [
-  ["flashcards", "Flashcards"],
-  ["questions", "Ask & answer"],
-  ["partners", "Partners"],
-  ["labs", "Simulation labs"],
+  ["flashcards", "Flashcards", "cards"],
+  ["questions", "Ask & answer", "help"],
+  ["partners", "Partners", "partner"],
+  ["labs", "Simulation labs", "flask"],
 ];
 const FAST_REPLY_WINDOW = 5 * 60 * 1000;
 const BONUS_POINTS = 10;
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-function Flashcards({ notes, setNotes, cards, setCards, index, setIndex, flipped, setFlipped, known, setKnown, onStudyActivity }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const forge = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const out = await generateFlashcards(notes);
-      if (!out.length) throw new Error("Add a few full sentences of notes first.");
-      setCards(out);
-      setIndex(0);
-      setKnown(0);
-      setFlipped(false);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+function Flashcards({ cards, setCards, index, setIndex, flipped, setFlipped, known, setKnown, onStudyActivity }) {
   const next = (wasKnown) => {
     onStudyActivity();
     setKnown(known + (wasKnown ? 1 : 0));
@@ -49,18 +31,12 @@ function Flashcards({ notes, setNotes, cards, setCards, index, setIndex, flipped
     setKnown(0);
   };
 
-  if (!cards.length) return (
-    <section className="study-feature">
-      <div className="study-feature-heading">
-        <div><p className="eyebrow">STUDYFORGE</p><h2>Turn notes into flashcards</h2></div>
-      </div>
-      <p className="muted">Paste your notes. Cards come only from your notes.</p>
-      <label className="study-field-label" htmlFor="fc-notes">Your notes</label>
-      <textarea id="fc-notes" placeholder="Paste notes here, one idea per sentence" value={notes} onChange={(e) => setNotes(e.target.value)} />
-      {error && <p className="coral" role="alert">{error}</p>}
-      <button className="btn btn-primary" disabled={busy} onClick={forge}>{busy ? "Reading your notes…" : "Generate flashcards"}</button>
-    </section>
-  );
+  if (!cards.length) return <PaidStudyGenerator kind="flashcards" onResult={({ cards: deck }) => {
+    setCards(deck);
+    setIndex(0);
+    setFlipped(false);
+    setKnown(0);
+  }} />;
 
   if (index >= cards.length) return (
     <section className="study-feature fc-complete">
@@ -302,12 +278,10 @@ function PartnerBoard(props) {
   );
 }
 
-export default function Study({ onOpenChat }) {
+export default function Study({ onOpenChat, mode, setMode }) {
   const { publicKey, myProfile } = useChain();
   const ownerKey = publicKey?.toBase58() || "local-student";
   const ownerName = myProfile?.name || (publicKey ? short(publicKey) : "Student");
-  const [mode, setMode] = useState("flashcards");
-  const [notes, setNotes] = useState("");
   const [cards, setCards] = useState([]);
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -323,19 +297,18 @@ export default function Study({ onOpenChat }) {
   return (
     <div className="study-hub">
       <header className="study-hub-heading">
-        <p className="eyebrow">YOUR STUDY SPACE</p>
-        <h1>Learn, together</h1>
+        <h1>Study tools</h1>
         <p className="muted">Practice concepts, ask for help, and make progress with other students.</p>
       </header>
       <nav className="study-mode-nav" aria-label="Study tools">
-        {MODES.map(([key, label]) => (
+        {MODES.map(([key, label, icon]) => (
           <button type="button" className={mode === key ? "is-active" : ""} aria-current={mode === key ? "page" : undefined} key={key} onClick={() => setMode(key)}>
-            {label}
+            <Icon name={icon} size={17} />{label}
           </button>
         ))}
       </nav>
       <div className="study-mode-content" hidden={mode !== "flashcards"}>
-        <Flashcards notes={notes} setNotes={setNotes} cards={cards} setCards={setCards} index={index} setIndex={setIndex}
+        <Flashcards cards={cards} setCards={setCards} index={index} setIndex={setIndex}
           flipped={flipped} setFlipped={setFlipped} known={known} setKnown={setKnown}
           onStudyActivity={() => recordStudyActivity(ownerKey)} />
       </div>

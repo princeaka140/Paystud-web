@@ -1,43 +1,22 @@
+import Icon from "../icons.jsx";
+
+const RESOURCES = [
+  { icon: "cards", tone: "violet", title: "Turn your notes into flashcards", text: "Build a review pack from your own class notes and work through it at your pace.", tab: "study", mode: "flashcards", action: "Open StudyForge" },
+  { icon: "cap", tone: "green", title: "Work through a topic with a tutor", text: "Explore peer-led sessions and choose a tutor who can help with your subject.", tab: "learn", action: "Find a tutor" },
+  { icon: "wallet", tone: "amber", title: "Understand your study wallet", text: "Check your balance, see which funds are in escrow, and review recent payments.", tab: "wallet", action: "View wallet" },
+];
+
 export default function Resources({ setTab }) {
   return (
-    <div className="content-page">
-      <header className="content-heading">
-        <div>
-          <p className="eyebrow">RESOURCES</p>
-          <h1>Tools for your next study session</h1>
-          <p className="muted">Practical ways to get support, review, and keep moving.</p>
-        </div>
-      </header>
-
-      <div className="resource-list">
-        <article className="resource-card panel">
-          <span className="resource-number">01</span>
-          <div className="resource-copy">
-            <p className="eyebrow">STUDY TOOL</p>
-            <h2>Turn your notes into flashcards</h2>
-            <p>Build a focused review pack from your own class notes and work through it at your pace.</p>
-          </div>
-          <button className="secondary-button" onClick={() => setTab("study")}>Open StudyForge <span aria-hidden="true">→</span></button>
+    <div className="page">
+      <header className="page-head"><div><h1>Study resources</h1><p className="muted">Tools for reviewing your notes, getting support, and managing session payments.</p></div></header>
+      <div className="resource-list">{RESOURCES.map(({icon, tone, title, text, tab, mode, action}) => (
+        <article className="surface resource-card" key={tab}>
+          <span className={`tile-icon tone-${tone}`}><Icon name={icon} size={23} /></span>
+          <div><h2>{title}</h2><p>{text}</p></div>
+          <button type="button" className="btn" onClick={() => setTab(tab, mode)}>{action}<Icon name="arrow" size={15} /></button>
         </article>
-        <article className="resource-card panel">
-          <span className="resource-number">02</span>
-          <div className="resource-copy">
-            <p className="eyebrow">PEER SUPPORT</p>
-            <h2>Get unstuck with a tutor</h2>
-            <p>Describe what you are learning and find peer help for a focused study session.</p>
-          </div>
-          <button className="secondary-button" onClick={() => setTab("learn")}>Find a tutor <span aria-hidden="true">→</span></button>
-        </article>
-        <article className="resource-card panel">
-          <span className="resource-number">03</span>
-          <div className="resource-copy">
-            <p className="eyebrow">PAYMENT PROTECTION</p>
-            <h2>Understand your study wallet</h2>
-            <p>Review your balance and see how session funds are held until you confirm the work is complete.</p>
-          </div>
-          <button className="secondary-button" onClick={() => setTab("wallet")}>View wallet <span aria-hidden="true">→</span></button>
-        </article>
-      </div>
+      ))}</div>
     </div>
   );
 }

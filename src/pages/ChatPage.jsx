@@ -1,4 +1,5 @@
 import { DirectMessagePanel } from "../DirectMessages.jsx";
+import Brand from "../Brand.jsx";
 
 export default function ChatPage({ sessionOfferAddress, threadId, title, onBack }) {
   return (
@@ -8,8 +9,7 @@ export default function ChatPage({ sessionOfferAddress, threadId, title, onBack 
           <span aria-hidden="true">←</span> Back to PayStud
         </button>
         <div className="full-chat-brand" aria-label="PayStud private chat">
-          <span className="full-chat-brand-mark" aria-hidden="true">P</span>
-          <strong>PayStud</strong>
+          <Brand />
           <span className="muted">Private chat</span>
         </div>
       </header>

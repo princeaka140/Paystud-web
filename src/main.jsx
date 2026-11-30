@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import WalletProviders from "./WalletProviders.jsx";
 import "./index.css";
+import "./site.css";
+import "./workspace.css";
 createRoot(document.getElementById("root")).render(
   <WalletProviders>
     <App />

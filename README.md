@@ -11,7 +11,34 @@ React + Vite frontend for [Paystud](https://github.com/Emmai-dg1/PayStud), conne
     cp .env.example .env     # optional, defaults work on devnet
     npm run dev
 
-You need a Solana wallet (Phantom or Solflare) switched to **Devnet**.
+Set your Solana wallet to **Devnet**. AI study purchases and tutoring use the same configured devnet SPL token. The wallet pays transaction fees in devnet SOL.
+
+## Paid AI study tools
+
+Study → Flashcards generates question-and-answer decks from notes. Study → Simulation labs generates a numerical model with its own parameters, state variables, equations, units and experiment. The browser integrates the equations with a fourth-order Runge–Kutta solver. Sliders, playback, scrubbing and saved material run locally after purchase.
+
+### Enable billing
+
+1. To enable estimates, set `AI_GATEWAY_MODEL` in the server environment to the exact catalog ID of a text model that supports structured output. Use `publisher/model` format. Optionally set `AI_GATEWAY_SERVICE_TIER` to `flex` or `priority` for a model that publishes that tier. A blank tier uses standard pricing.
+2. To enable purchases, set `AI_GATEWAY_API_KEY`, `STUDY_AI_TREASURY_WALLET`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Enable Solana Web3 sign-in, add the app origin to Auth redirect URLs, and apply the Supabase migrations in order through `20261130000001_study_ai_receipts.sql`. The receipt ledger uses the signed-in wallet and the project's publishable key. By default, the server derives receipt authorization tokens from the Gateway key. Set a stable private `STUDY_AI_RECEIPT_SECRET` before taking purchases if you rotate that key.
+3. Set the treasury to your receiving wallet's public address and initialize its associated token account on devnet. The server and wallet use `VITE_PAYMENT_MINT`, `VITE_TOKEN_DECIMALS` and `VITE_TOKEN_SYMBOL`. Leaving the mint blank selects Circle's six-decimal devnet USDC. The server uses `VITE_RPC_URL` or the optional private `STUDY_AI_DEVNET_RPC_URL`. It checks the devnet genesis hash and verifies the mint and decimals on-chain.
+4. Deploy the repository to Vercel with its Vite frontend and `api/study-ai.js` Node function. For local development, put the server settings in an ignored `.env.local` and run `npm run dev`. Keep the Gateway key and receipt secret in server-only variables.
+
+### How the fixed price is set
+
+Every estimate fetches `GET https://ai-gateway.vercel.sh/v1/models` and passes the configured model's live rates to the usage estimator. For prices marked as provider-dependent, the API also checks Vercel's provider listings and pins the priced provider for the purchase. Estimates are transient and work before wallet sign-in. The purchase receipt is created after the user signs a transfer.
+
+The input estimate counts UTF-8 bytes in the notes, instructions and schema, plus a 1,024-token formatting allowance. The output budget reserves the full limit of 2,000 tokens for cards or 2,600 for labs. The estimate covers the chosen provider's applicable text rates, context bands, regional rates and published peak multiplier. Missing prices block the purchase.
+
+The server adds 40% to the usage estimate and rounds the result up to the supported payment precision. An explicitly zero-cost estimate uses a $0.0008 base, giving a total of 0.00112 devnet USDC with six-decimal tokens. Each quoted USD maps to one devnet test token. The student sees the total and the input and output token allowances. Devnet transfers have no monetary value. Live model calls spend real credits from your Vercel account.
+
+The API stores the signed devnet transfer before broadcasting it. It verifies the payer, quote-specific transaction and the receiving account's finalized increase in the quoted token. It fetches Vercel prices again before preparing the payment, accepting the signature and claiming the order for one Gateway call. A database compare-and-set and a unique payment signature prevent duplicate generation across retries.
+
+### Receipts and recovery
+
+Students can reopen a completed deck or lab under **Previous purchases** for free. A missing response can be recovered by checking the same request ID. Orders in `review` require operator reconciliation. Match the devnet signature and wallet to the row in `study_ai_orders` and the request ID in Gateway's request tags. Review charged failures and issue any refund from the treasury wallet. A post-payment price increase beyond the reserve also goes to review before any model spend.
+
+Run `node --test tests/study-ai*.test.js` for the pricing, payment, concurrency, SDK and simulation tests. Tests use local fixtures and exercise the installed SDK without incurring inference spend.
 
 ## How the screens map to the program
 
@@ -51,8 +78,9 @@ A tutor cannot book their own session, so use two wallets (two browser profiles,
 
 Home balances and session counts, tutor profiles, and session offers are read from
 Solana devnet and refreshed every 15 seconds. The study streak is tracked per wallet
-in the current browser. Study questions, flashcards, Resources, and Explore remain
-frontend-only. Public study groups and chat messages sync live and persist in Supabase.
+in the current browser. Study questions, Resources, and Explore run in the browser.
+AI flashcards and custom simulations use Vercel AI Gateway and devnet wallet billing.
+Public study groups and chat messages sync live and persist in Supabase.
 
 # Public study groups
 

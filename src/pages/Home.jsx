@@ -2,17 +2,18 @@ import { useEffect, useState } from "react";
 import { useChain } from "../ChainContext.jsx";
 import { PAYMENT_MINT, TOKEN_SYMBOL, short } from "../solana/config.js";
 import Icon from "../icons.jsx";
+import LearningArt from "../LearningArt.jsx";
 import { readStudyStreak, subscribeToStudyProgress } from "../studyProgress.js";
 
 const when = (ts) => new Date(ts * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
 const TOOLS = [
   { tab: "learn", icon: "users", tone: "blue", title: "Get help from a tutor", text: "Find peer support for a topic or course." },
-  { tab: "study", icon: "cards", tone: "violet", title: "Practice with flashcards", text: "Turn your notes into focused study cards." },
-  { tab: "study", icon: "help", tone: "green", title: "Ask a question", text: "Signal when you're stuck and get quick answers." },
-  { tab: "study", icon: "partner", tone: "amber", title: "Find a study partner", text: "Pair up for accountability on the same subject." },
+  { tab: "study", mode: "flashcards", icon: "cards", tone: "violet", title: "Practice with flashcards", text: "Turn your notes into focused study cards." },
+  { tab: "study", mode: "questions", icon: "help", tone: "green", title: "Ask a question", text: "Get help from students working on the same topic." },
+  { tab: "study", mode: "partners", icon: "partner", tone: "amber", title: "Find a study partner", text: "Pair up for accountability on the same subject." },
   { tab: "groups", icon: "users", tone: "blue", title: "Join a study community", text: "Chat, share updates, and study together." },
-  { tab: "study", icon: "flask", tone: "violet", title: "Run a simulation lab", text: "Explore physics, chemistry, and biology." },
+  { tab: "study", mode: "labs", icon: "flask", tone: "violet", title: "Run a simulation lab", text: "Explore physics, chemistry, and biology." },
 ];
 
 export default function Home({ setTab }) {
@@ -43,9 +44,8 @@ export default function Home({ setTab }) {
     <div className="page">
       <header className="page-head">
         <div>
-          <p className="eyebrow">STUDENT OVERVIEW</p>
-          <h1>Welcome back, {chain.myProfile?.name || short(chain.publicKey)}</h1>
-          <p className="muted">Your learning, support, and rewards in one place. On-chain stats refresh every 15 seconds; study streak is tracked on this device.</p>
+          <h1>{chain.myProfile?.name ? `Welcome back, ${chain.myProfile.name}` : "Your learning overview"}</h1>
+          <p className="muted">Your sessions, study progress, and wallet activity.</p>
         </div>
       </header>
 
@@ -70,7 +70,7 @@ export default function Home({ setTab }) {
         </article>
         <article className="surface stat">
           <span className="stat-icon tone-amber"><Icon name="flame" /></span>
-          <span className="stat-label">Study streak</span>
+          <span className="stat-label">Study streak on this device</span>
           <strong className="stat-value num">{studyStreak}<small>days</small></strong>
           <span className="stat-foot">
             {studyStreak === 0
@@ -84,26 +84,20 @@ export default function Home({ setTab }) {
         <div className="dash-main">
           <section className="hero-banner">
             <div className="hero-copy">
-              <p className="eyebrow">PAYSTUD LEARNING HUB</p>
-              <h2>Build skills. Earn as you learn.</h2>
-              <p>Get peer support, make a study pack, and keep your progress moving forward.</p>
-              <button className="btn btn-primary" onClick={() => setTab("learn")}>Find a tutor <Icon name="arrow" size={16} /></button>
+              <h2>Learn with a peer tutor.</h2>
+              <p>Find a student who knows your topic and book a time to work through it together.</p>
+              <button className="btn btn-primary" onClick={() => setTab("learn")}>Browse sessions <Icon name="arrow" size={16} /></button>
             </div>
-            <div className="hero-art" aria-hidden="true">
-              <span className="hero-orbit orbit-a" />
-              <span className="hero-orbit orbit-b" />
-              <span className="hero-core">P</span>
-            </div>
+            <div className="dashboard-illustration" aria-hidden="true"><LearningArt /></div>
           </section>
 
           <section aria-labelledby="tools-title">
             <div className="sec-head">
-              <h2 id="tools-title">Choose your next step</h2>
-              <span className="count-pill">{TOOLS.length} tools</span>
+              <h2 id="tools-title">Learning tools</h2>
             </div>
             <div className="tile-grid">
               {TOOLS.map((tool) => (
-                <button className="tile" key={tool.title} onClick={() => setTab(tool.tab)}>
+                <button className="tile" key={tool.title} onClick={() => setTab(tool.tab, tool.mode)}>
                   <span className={`tile-icon tone-${tool.tone}`}><Icon name={tool.icon} size={20} /></span>
                   <span className="tile-copy">
                     <strong>{tool.title}</strong>

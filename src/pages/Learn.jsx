@@ -146,20 +146,17 @@ export default function Learn({ setTab, onOpenChat }) {
     <div className="page">
       <header className="page-head">
         <div>
-          <p className="eyebrow">TUTORING</p>
           <h1>Find a tutor</h1>
           <p className="muted">
-            Browse every on-chain offer. Future open offers can be booked; past and active offers remain visible for context.
-            Your {TOKEN_SYMBOL} stays locked in escrow until you confirm the session.
+            Browse peer tutors and book an upcoming session with devnet {TOKEN_SYMBOL}. Your payment is held in escrow.
           </p>
-          <p className="muted">Tutor profiles and offers update live from Solana devnet; automatic refresh backs up live notifications.</p>
         </div>
         <button className="btn" disabled={loading} onClick={refresh}><Icon name="refresh" size={15} /> {loading ? "Refreshing…" : "Refresh"}</button>
       </header>
       <TxNotice />
 
       <section>
-        <div className="sec-head"><h2>All on-chain offers</h2><span className="count-pill">{allOffers.length}</span></div>
+        <div className="sec-head"><h2>Session offers</h2><span className="count-pill">{allOffers.length}</span></div>
         <label className="field-label" htmlFor="offer-search">Search offers</label>
         <input id="offer-search" type="search" value={offerSearch} onChange={(event) => {
           setOfferSearch(event.target.value);

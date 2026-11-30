@@ -33,7 +33,6 @@ export default function Teach({ onOpenChat }) {
       <div className="page page-narrow">
         <header className="page-head">
           <div>
-            <p className="eyebrow">TEACH</p>
             <h1>Become a tutor</h1>
             <p className="muted">Create your tutor profile once. Your ratings and completed sessions are stored on-chain under your wallet.</p>
           </div>
@@ -55,7 +54,6 @@ export default function Teach({ onOpenChat }) {
     <div className="page">
       <header className="page-head">
         <div>
-          <p className="eyebrow">TEACH</p>
           <h1>Teach on PayStud</h1>
           <p className="muted">Post a session, get booked, and get paid from escrow once the student confirms.</p>
         </div>

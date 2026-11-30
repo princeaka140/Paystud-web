@@ -70,7 +70,6 @@ export default function TrackTransaction() {
     <div className="page">
       <header className="page-head">
         <div>
-          <p className="eyebrow">ON-CHAIN LOOKUP</p>
           <h1>Track a transaction</h1>
           <p className="muted">Search a Solana transaction signature to check its devnet status and find any PayStud offers it created or updated.</p>
         </div>
