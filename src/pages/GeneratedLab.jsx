@@ -1,10 +1,31 @@
 import { useEffect, useMemo, useState } from "react";
 import { simulate, SIMULATION_STEPS } from "../../shared/studySimulation.js";
+import { activityFrameDocument } from "../../shared/studyActivityFrame.js";
 import Icon from "../icons.jsx";
 
 const display = n => Number(n.toPrecision(5)).toLocaleString(undefined, { maximumSignificantDigits: 5 });
 
-export default function GeneratedLab({ lab, onBack, onRun }) {
+export default function GeneratedLab(props) {
+  return props.lab.format === "html" ? <HtmlActivity {...props} /> : <NumericalLab {...props} />;
+}
+
+function HtmlActivity({ lab, onBack, onRun }) {
+  const [run, setRun] = useState(0);
+  const document = useMemo(() => activityFrameDocument(lab.html), [lab.html]);
+  return <section className="surface generated-lab">
+    <div className="lab-head">
+      <h2>{lab.title}</h2>
+      <div className="activity-actions">
+        <button type="button" className="btn btn-sm" onClick={() => setRun(value => value + 1)}><Icon name="reset" size={15} />Restart</button>
+        <button type="button" className="btn btn-sm" onClick={onBack}>My labs</button>
+      </div>
+    </div>
+    <iframe key={run} className="activity-frame" title={lab.title} sandbox="allow-scripts" referrerPolicy="no-referrer"
+      allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'" srcDoc={document} onLoad={onRun} />
+  </section>;
+}
+
+function NumericalLab({ lab, onBack, onRun }) {
   const [controls, setControls] = useState({});
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);

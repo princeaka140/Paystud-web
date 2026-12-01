@@ -253,9 +253,12 @@ a.btn:hover { border-color: var(--blue); color: var(--blue); }
 .study-history-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 10px; border-bottom: 1px solid var(--line); }
 .study-history-row small { display: block; color: var(--muted); }
 .generated-lab { overflow: hidden; }
-.generated-lab .lab-head { align-items: flex-start; padding-bottom: 20px; }
+.generated-lab .lab-head { align-items: flex-start; flex-wrap: wrap; padding-bottom: 20px; }
 .generated-lab .lab-head p { margin: 5px 0 0; }
 .generated-lab .lab-head button { flex: none; }
+.generated-lab .lab-head h2 { overflow-wrap: anywhere; }
+.activity-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.activity-frame { display: block; width: 100%; height: clamp(360px, 72vh, 880px); border: 0; border-top: 1px solid var(--line); background: #fff; }
 .generated-lab .lab-controls h3 { font-size: 16px; }
 .generated-lab .lab-stage select { width: 100%; max-width: 330px; display: block; }
 .generated-lab .lab-stage > label { margin-block: 12px; }

@@ -1,5 +1,5 @@
-import { PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
-import { createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { Buffer } from "buffer";
 
 export const STUDY_NETWORK = "devnet";
@@ -30,8 +30,15 @@ export function buildStudyPayment(order, recentBlockhash) {
   const amount = studyTokenAmount(order.quote);
   const mint = new PublicKey(order.quote.mint);
   if (payer.equals(new PublicKey(order.treasury))) throw Error("Invalid study payment.");
-  return new Transaction({ feePayer: payer, recentBlockhash }).add(
-    createTransferCheckedInstruction(studyTokenAccount(payer, mint), mint, studyTokenAccount(order.treasury, mint), payer, amount, order.quote.decimals),
+  const tx = new Transaction({ feePayer: payer, recentBlockhash });
+  const recipient = new PublicKey(order.quote.billing === "metered" ? order.quote.vault : order.treasury);
+  const account = studyTokenAccount(recipient, mint);
+  if (order.quote.billing === "metered") {
+    tx.add(createAssociatedTokenAccountIdempotentInstruction(payer, account, recipient, mint),
+      SystemProgram.transfer({ fromPubkey: payer, toPubkey: recipient, lamports: order.quote.settlementLamports }));
+  }
+  return tx.add(
+    createTransferCheckedInstruction(studyTokenAccount(payer, mint), mint, account, payer, amount, order.quote.decimals),
     new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(
       ["PayStud study", order.id, order.quote.requestHash].filter(Boolean).join(" "), "utf8") }),
   );

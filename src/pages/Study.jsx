@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import PaidStudyGenerator from "../PaidStudyGenerator.jsx";
+import PaidStudyGenerator, { StudyCharge } from "../PaidStudyGenerator.jsx";
 import { useChain } from "../ChainContext.jsx";
 import { readCommunityData, subscribeToCommunity, writeCommunityData } from "../studyCommunity.js";
 import { recordStudyActivity } from "../studyProgress.js";
@@ -12,13 +12,14 @@ const MODES = [
   ["flashcards", "Flashcards", "cards"],
   ["questions", "Ask & answer", "help"],
   ["partners", "Partners", "partner"],
-  ["labs", "Simulation labs", "flask"],
+  ["labs", "Simulations & quizzes", "flask"],
 ];
 const FAST_REPLY_WINDOW = 5 * 60 * 1000;
 const BONUS_POINTS = 10;
 const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 function Flashcards({ cards, setCards, index, setIndex, flipped, setFlipped, known, setKnown, onStudyActivity }) {
+  const [receipt, setReceipt] = useState(null);
   const next = (wasKnown) => {
     onStudyActivity();
     setKnown(known + (wasKnown ? 1 : 0));
@@ -31,7 +32,8 @@ function Flashcards({ cards, setCards, index, setIndex, flipped, setFlipped, kno
     setKnown(0);
   };
 
-  if (!cards.length) return <PaidStudyGenerator kind="flashcards" onResult={({ cards: deck }) => {
+  if (!cards.length) return <PaidStudyGenerator kind="flashcards" onResult={({ cards: deck }, _id, purchase) => {
+    setReceipt(purchase);
     setCards(deck);
     setIndex(0);
     setFlipped(false);
@@ -53,6 +55,7 @@ function Flashcards({ cards, setCards, index, setIndex, flipped, setFlipped, kno
         <div><p className="eyebrow">STUDYFORGE</p><h2>Flashcards</h2></div>
         <span className="study-count">Card {index + 1} of {cards.length}</span>
       </div>
+      <StudyCharge receipt={receipt} />
       <div className="steps">{cards.map((_, n) => <i key={n} className={n < index ? "on" : ""} />)}</div>
       <button className="fc" onClick={() => setFlipped(!flipped)}>{flipped ? cards[index].a : cards[index].q}</button>
       <p className="muted fc-hint">{flipped ? "Answer" : "Question"} · tap the card to flip</p>

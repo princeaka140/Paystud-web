@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Icon from "../icons.jsx";
-import PaidStudyGenerator from "../PaidStudyGenerator.jsx";
+import PaidStudyGenerator, { StudyCharge } from "../PaidStudyGenerator.jsx";
 import GeneratedLab from "./GeneratedLab.jsx";
 import { recordStudyActivity } from "../studyProgress.js";
 
@@ -417,8 +417,8 @@ export default function SimulationBoard(props) {
   const [generated, setGenerated] = useState(null);
   return <div className="study-labs">
     {generated
-      ? <GeneratedLab key={generated.id} lab={generated.lab} onBack={() => setGenerated(null)} onRun={() => recordStudyActivity(props.ownerKey)} />
-      : <PaidStudyGenerator kind="simulation" onResult={(lab, id) => setGenerated({ lab, id })} />}
+      ? <><StudyCharge receipt={generated.receipt} /><GeneratedLab key={generated.id} lab={generated.lab} onBack={() => setGenerated(null)} onRun={() => recordStudyActivity(props.ownerKey)} /></>
+      : <PaidStudyGenerator kind="simulation" onResult={(lab, id, receipt) => setGenerated({ lab, id, receipt })} />}
     <details className="practice-labs"><summary>Free practice labs and saved setups</summary><PracticeLabs {...props} /></details>
   </div>;
 }

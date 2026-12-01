@@ -1,5 +1,5 @@
 {
   "functions": {
-    "api/study-ai.js": { "maxDuration": 90 }
+    "api/study-ai.js": { "maxDuration": 300 }
   }
 }

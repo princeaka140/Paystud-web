@@ -16,7 +16,14 @@ export async function studyRequest(session, wallet, action, fields = {}) {
     body: JSON.stringify({ ...fields, wallet, action }), cache: "no-store",
   });
   const body = await response.json().catch(() => null);
-  if (!response.ok || !body) throw Error(body?.error || "The AI study service could not be reached. Check your existing requests before paying again.");
+  if (!response.ok || !body) {
+    const fallback = action === "quote"
+      ? `The study service could not return a price estimate (HTTP ${response.status}).`
+      : "The AI study service could not be reached. Check your existing requests before paying again.";
+    const error = new Error(body?.error || fallback);
+    error.code = body?.code;
+    throw error;
+  }
   return body;
 }
 
