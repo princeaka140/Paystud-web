@@ -12,7 +12,7 @@ const MODES = [
   ["flashcards", "Flashcards", "cards"],
   ["questions", "Ask & answer", "help"],
   ["partners", "Partners", "partner"],
-  ["labs", "Simulations & quizzes", "flask"],
+  ["labs", "Simulations", "flask"],
 ];
 const FAST_REPLY_WINDOW = 5 * 60 * 1000;
 const BONUS_POINTS = 10;
