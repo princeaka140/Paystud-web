@@ -17,7 +17,7 @@ function field(value, label, maximum, optional = false) {
 function checked(result) {
   if (!result.error) return result.data;
   if (['42P01', '42703', 'PGRST202', 'PGRST204', 'PGRST205'].includes(result.error.code)) {
-    fail(503, 'Academic bounties need the Book Loop and academic bounties migration applied in Supabase.');
+    fail(503, 'Academic bounties need the academic bounties migration applied in Supabase.');
   }
   if (result.error.code === 'P0001') fail(409, result.error.message);
   throw result.error;
@@ -30,9 +30,11 @@ const publicClaim = claim => {
 async function processRequest(req, env) {
   const authorization = req.headers.authorization;
   if (!/^Bearer \S+$/i.test(authorization ?? '')) fail(401, 'Verify your wallet to use academic bounties.');
-  const url = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
-  const key = env.VITE_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key || !env.SUPABASE_SERVICE_ROLE_KEY) fail(503, 'Academic bounty verification needs the server Supabase service role key and project settings.');
+  const url = env.SUPABASE_URL?.trim() || env.VITE_SUPABASE_URL?.trim();
+  const key = env.SUPABASE_PUBLISHABLE_KEY?.trim() || env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || env.SUPABASE_ANON_KEY?.trim();
+  const serverKey = env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) fail(503, 'Academic bounties need the Supabase project URL and publishable key configured on the server.');
+  if (!serverKey) fail(503, 'Academic bounty verification needs SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY configured on the server.');
   const options = { auth: { persistSession: false, autoRefreshToken: false } };
   const userDb = createClient(url, key, { ...options, global: { headers: { Authorization: authorization } } });
   const { data: identity, error: identityError } = await userDb.auth.getUser(authorization.split(' ')[1]);
@@ -53,7 +55,7 @@ async function processRequest(req, env) {
   }
   if (!input || Array.isArray(input) || typeof input !== 'object') fail(400, 'Invalid bounty request.');
   if (!profile?.wallet_address || profile.wallet_address !== input.wallet) fail(403, 'Your verified wallet must match the connected wallet.');
-  const db = createClient(url, env.SUPABASE_SERVICE_ROLE_KEY, options);
+  const db = createClient(url, serverKey, options);
   const actor = identity.user.id;
   const wallet = profile.wallet_address;
   if (input.action === 'create') {

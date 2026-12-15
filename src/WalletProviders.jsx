@@ -9,6 +9,8 @@ import "@solana/wallet-adapter-react-ui/styles.css";
 import { RPC_URL } from "./solana/config.js";
 import { ChainProvider } from "./ChainContext.jsx";
 
+const connectionConfig = { commitment: "confirmed" };
+
 export default function WalletProviders({ children }) {
   const wallets = useMemo(() => [
     new PhantomWalletAdapter(),
@@ -16,7 +18,7 @@ export default function WalletProviders({ children }) {
     new TrustWalletAdapter(),
   ], []);
   return (
-    <ConnectionProvider endpoint={RPC_URL}>
+    <ConnectionProvider endpoint={RPC_URL} config={connectionConfig}>
       <WalletProvider wallets={wallets} autoConnect>
         <WalletModalProvider>
           <ChainProvider>{children}</ChainProvider>

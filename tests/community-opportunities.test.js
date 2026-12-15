@@ -119,6 +119,17 @@ test('teaching achievements count distinct completed students using verified pro
   assert.ok(ACHIEVEMENTS.first_class.requirement);
 });
 
+test('bounty configuration identifies a missing server key before making network requests', async t => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('Missing configuration must not contact Supabase'));
+  const response = { setHeader() {}, end(body) { this.body = JSON.parse(body); } };
+  await handleAcademicBounties({ method: 'POST', headers: { authorization: 'Bearer session' }, body: {} }, response, {
+    VITE_SUPABASE_URL: 'https://bounty.example', VITE_SUPABASE_PUBLISHABLE_KEY: 'public-key',
+    SUPABASE_SECRET_KEY: ' ', SUPABASE_SERVICE_ROLE_KEY: '',
+  });
+  assert.equal(response.statusCode, 503);
+  assert.match(response.body.error, /SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY/);
+});
+
 test('the bounty API saves one signed reward before broadcasting and verifies its recipient', async t => {
   const payer = Keypair.generate();
   const recipient = Keypair.generate().publicKey;
@@ -127,7 +138,7 @@ test('the bounty API saves one signed reward before broadcasting and verifies it
     amount_micros: 1000000, mint: DEFAULT_DEVNET_MINT, decimals: 6, symbol: 'USDC' };
   let claim = { id: crypto.randomUUID(), bounty_id: bounty.id, claimant_wallet: recipient.toBase58(), status: 'approved', signature: null };
   const blockhash = Keypair.generate().publicKey.toBase58();
-  const env = { VITE_SUPABASE_URL: 'https://bounty.example', VITE_SUPABASE_PUBLISHABLE_KEY: 'public-key', SUPABASE_SERVICE_ROLE_KEY: 'server-key' };
+  const env = { VITE_SUPABASE_URL: 'https://bounty.example', VITE_SUPABASE_PUBLISHABLE_KEY: 'public-key', SUPABASE_SECRET_KEY: ' server-key ' };
   let saved = false, finalized = false, broadcasts = 0, approvedSignature;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const path = new URL(url).pathname;
@@ -174,6 +185,8 @@ test('the bounty API saves one signed reward before broadcasting and verifies it
   claim.status = 'approved';
   const prepared = await api('prepare_payment');
   assert.equal(prepared.statusCode, 200);
+  env.SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SECRET_KEY;
+  delete env.SUPABASE_SECRET_KEY;
   const tampered = buildStudyPayment({ ...prepared.body.order, treasury: Keypair.generate().publicKey.toBase58() }, blockhash);
   tampered.sign(payer);
   assert.equal((await api('submit_payment', { signedPayment: tampered.serialize().toString('base64') })).statusCode, 400);

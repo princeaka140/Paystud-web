@@ -1,4 +1,5 @@
-import { AnchorProvider, Program, BN } from "@coral-xyz/anchor";
+import { Program, BN } from "@coral-xyz/anchor";
+import { PaystudProvider } from "./provider.js";
 import { PublicKey, SystemProgram, Keypair, TransactionInstruction } from "@solana/web3.js";
 import {
   TOKEN_PROGRAM_ID,
@@ -16,7 +17,7 @@ const readOnlyWallet = () => {
 };
 
 export function getProgram(connection, wallet) {
-  const provider = new AnchorProvider(connection, wallet || readOnlyWallet(), {
+  const provider = new PaystudProvider(connection, wallet || readOnlyWallet(), {
     commitment: "confirmed",
     preflightCommitment: "confirmed",
   });
