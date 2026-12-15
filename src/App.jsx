@@ -16,6 +16,8 @@ import PaystudExplorer from "./pages/PaystudExplorer.jsx";
 import TrackTransaction from "./pages/TrackTransaction.jsx";
 import Teach from "./pages/Teach.jsx";
 import Wallet from "./pages/Wallet.jsx";
+import BookLoop from "./pages/BookLoop.jsx";
+import AcademicBounties from "./pages/AcademicBounties.jsx";
 
 const TABS = [
   ["home", "Overview", "home", Home],
@@ -25,6 +27,8 @@ const TABS = [
   ["teach", "Teach", "users", Teach],
   ["study", "Study tools", "cards", Study],
   ["groups", "Study groups", "chat", Groups],
+  ["books", "Book Loop", "book", BookLoop],
+  ["bounties", "Academic bounties", "cap", AcademicBounties],
   ["track", "Track a transaction", "search", TrackTransaction],
   ["wallet", "My wallet", "wallet", Wallet],
 ];
@@ -252,7 +256,7 @@ export default function App() {
         <main id="app" className="workspace-main" tabIndex="-1">
           {TABS.map(([key, , , Page]) => (
             <section key={key} hidden={tab !== key}>
-              <Page key={key === "study" ? chain.publicKey.toBase58() : key} setTab={goToTab} onOpenChat={openChat} {...(key === "study" ? { mode: studyMode, setMode: setStudyMode } : {})} />
+              <Page key={["study", "books", "bounties"].includes(key) ? chain.publicKey.toBase58() : key} active={tab === key} setTab={goToTab} onOpenChat={openChat} {...(key === "study" ? { mode: studyMode, setMode: setStudyMode } : {})} />
             </section>
           ))}
         </main>

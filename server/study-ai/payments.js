@@ -124,7 +124,7 @@ export function treasuryReceived(order, receipt) {
     b.owner === receivingOwner && (!b.programId || b.programId === TOKEN_PROGRAM_ID.toBase58()) && b.uiTokenAmount.decimals === decimals);
   const pre = find(receipt.meta.preTokenBalances);
   const post = find(receipt.meta.postTokenBalances);
-  const newlyCreated = metered && Array.isArray(receipt.meta.preTokenBalances) && !receipt.meta.preTokenBalances.some(b => b.accountIndex === index);
+  const newlyCreated = (metered || order.quote.createRecipientAccount === true) && Array.isArray(receipt.meta.preTokenBalances) && !receipt.meta.preTokenBalances.some(b => b.accountIndex === index);
   return (!!pre || newlyCreated) && !!post && BigInt(post.uiTokenAmount.amount) - BigInt(pre?.uiTokenAmount.amount ?? 0) === studyTokenAmount(order.quote);
 }
 

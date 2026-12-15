@@ -13,6 +13,16 @@ React + Vite frontend for [Paystud](https://github.com/Emmai-dg1/PayStud), conne
 
 Set your Solana wallet to **Devnet**. AI study purchases and tutoring use the same configured devnet SPL token. The wallet pays transaction fees in devnet SOL.
 
+## Book Loop and academic bounties
+
+Book Loop uses the existing PayStud program on devnet. Givers choose the 0.05 USDC minimum contribution or a custom price of at least 0.05 USDC. Listing publishes an offer and its public details in a signed transaction memo. The first recipient to reserve locks payment in escrow using `book_session`. The giver uses `mark_delivered` at pickup, and the recipient uses `confirm_complete` to release payment. Open listings can be withdrawn with `cancel_offer`. Existing refund and 72-hour release rules apply. A giver without a profile creates one in the same transaction. Book completions are excluded from tutor counts and teaching achievements in the app.
+
+Academic bounties are single-recipient rewards funded by their sponsors. A sponsor posts the reward and the evidence required, reviews applications, then approves a devnet token transfer from their wallet. Teaching bounties require completed PayStud sessions with 100 distinct students, verified against finalized program accounts. First class honours and custom achievements require sponsor review of the submitted evidence. Evidence is visible to the applicant and sponsor.
+
+Apply `supabase/migrations/20261215000000_book_loop_and_academic_bounties.sql` after the existing migrations. Configure `SUPABASE_SERVICE_ROLE_KEY` as a server-only variable in Vercel or `.env.local`, along with the existing Supabase project settings. Wallet sign-in must be enabled. Bounty payouts use the configured devnet payment mint and decimals. A sponsor may need devnet SOL to initialize the recipient’s token account. Book Loop needs no database migration for its listings or payments. Pickup chat uses the existing private session messaging setup.
+
+Run `node --test` for the database, permission, payment and study tests. Setting `STUDY_BROWSER_EXECUTABLE` to a Chrome or Edge executable also runs the browser flows.
+
 ## Paid AI study tools
 
 Study → Flashcards generates question-and-answer decks from a topic or notes. Under **Simulations & quizzes**, describe an activity such as exploring a tide pool or taking a moon-phase quiz. The AI writes its HTML, CSS and JavaScript. PayStud saves the document with the purchase and opens it in a sandboxed browser frame. Controls, scoring and restarts run locally. Older numerical labs open in their original equation viewer.

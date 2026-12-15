@@ -4,6 +4,7 @@ import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { getProgram, fetchOffers, fetchProfiles } from "./solana/program.js";
 import { PAYMENT_MINT, PROGRAM_ID, fromUnits } from "./solana/config.js";
+import { isBookOffer } from "../shared/bookLoop.js";
 
 const ChainContext = createContext(null);
 const MIN_BACKGROUND_REFRESH_INTERVAL = 15_000;
@@ -152,7 +153,21 @@ export function ChainProvider({ children }) {
     }
   }, [program, refresh]);
 
-  const myProfile = publicKey ? profiles[publicKey.toBase58()] || null : null;
+  const tutorOffers = useMemo(() => offers.filter((offer) => !isBookOffer(offer)), [offers]);
+  const bookOffers = useMemo(() => offers.filter(isBookOffer), [offers]);
+  const tutorProfiles = useMemo(() => {
+    const completed = {};
+    for (const offer of tutorOffers) {
+      if (offer.status === "completed") {
+        const tutor = offer.tutor.toBase58();
+        completed[tutor] = (completed[tutor] || 0) + 1;
+      }
+    }
+    return Object.fromEntries(Object.entries(profiles).map(([wallet, profile]) => [wallet, {
+      ...profile, sessions: completed[wallet] || 0,
+    }]));
+  }, [profiles, tutorOffers]);
+  const myProfile = publicKey ? tutorProfiles[publicKey.toBase58()] || null : null;
   const clearLastTx = useCallback(() => setLastTx(null), []);
   const escrow = useMemo(() => {
     if (!publicKey) return 0;
@@ -161,7 +176,7 @@ export function ChainProvider({ children }) {
       .reduce((sum, o) => sum + fromUnits(o.price), 0);
   }, [offers, publicKey]);
 
-  const value = { connected: !!publicKey, publicKey, program, readProgram, offers, profiles, myProfile, solBal, tokenBal, escrow,
+  const value = { connected: !!publicKey, publicKey, program, readProgram, offers: tutorOffers, bookOffers, profiles: tutorProfiles, myProfile, solBal, tokenBal, escrow,
     loading, busy, error, liveError, setError, setLiveError, lastTx, clearLastTx, hist, act, refresh };
   return <ChainContext.Provider value={value}>{children}</ChainContext.Provider>;
 }

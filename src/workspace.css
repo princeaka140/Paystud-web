@@ -264,3 +264,41 @@ a.btn:hover { border-color: var(--blue); color: var(--blue); }
 .generated-lab .lab-stage > label { margin-block: 12px; }
 .experiment-challenge { margin: 18px 0 0; color: var(--muted); font-size: 14px; }
 .practice-labs > summary { margin-bottom: 12px; }
+.opportunity-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.opportunity-toolbar > input { flex: 1; min-width: 160px; width: auto; margin: 0; }
+.opportunity-tabs, .opportunity-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.opportunity-tabs .btn[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-soft); color: var(--blue); }
+.opportunity-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.opportunity-stack { display: grid; gap: 16px; }
+.opportunity-card, .opportunity-form { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 16px; padding: 22px; }
+.opportunity-card-top { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; }
+.opportunity-card h2, .opportunity-form h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
+.opportunity-card p, .opportunity-form p { margin: 0; overflow-wrap: anywhere; }
+.opportunity-card .sec-head, .opportunity-form .sec-head { width: 100%; margin: 0; }
+.opportunity-card .opportunity-actions { margin-top: auto; }
+.opportunity-copy { white-space: pre-wrap; line-height: 1.65; font-size: 14px; }
+.opportunity-card .eyebrow { margin-bottom: 7px; color: var(--blue); }
+.opportunity-details { display: grid; gap: 8px; width: 100%; margin: 0; font-size: 13px; }
+.opportunity-details > div { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 12px; }
+.opportunity-details dt { color: var(--muted); }
+.opportunity-details dd { margin: 0; overflow-wrap: anywhere; }
+.opportunity-fields { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.opportunity-fields .field-wide { grid-column: 1 / -1; }
+.opportunity-card label, .opportunity-form label { display: grid; width: 100%; gap: 6px; font-size: 13px; font-weight: 600; }
+.opportunity-card input, .opportunity-card textarea, .opportunity-form input, .opportunity-form textarea, .opportunity-form select { width: 100%; margin: 0; }
+.opportunity-form textarea, .opportunity-card textarea { min-height: 100px; resize: vertical; }
+.opportunity-card .muted, .opportunity-form .muted { font-size: 13px; }
+.bounty-reward { color: var(--blue); font: 650 28px/1.2 var(--display); }
+.bounty-reward small { color: var(--muted); font-size: 13px; }
+.bounty-requirement { padding-left: 12px; border-left: 3px solid var(--line); }
+.wallet-address { overflow-wrap: anywhere; }
+.achievement-progress { display: flex; gap: 16px; align-items: flex-start; padding: 20px; }
+.achievement-progress > div { flex: 1; min-width: 0; }
+.achievement-progress p { margin: 5px 0 10px; font-size: 13px; }
+.achievement-progress progress { width: min(100%, 360px); height: 8px; accent-color: var(--blue); }
+@media (max-width: 700px) {
+  .opportunity-grid, .opportunity-fields { grid-template-columns: minmax(0, 1fr); }
+  .opportunity-card, .opportunity-form { padding: 17px; }
+  .opportunity-tabs { width: 100%; }
+  .opportunity-tabs .btn { flex: 1; padding-inline: 8px; white-space: normal; }
+}

@@ -1,5 +1,5 @@
 import { AnchorProvider, Program, BN } from "@coral-xyz/anchor";
-import { PublicKey, SystemProgram, Keypair } from "@solana/web3.js";
+import { PublicKey, SystemProgram, Keypair, TransactionInstruction } from "@solana/web3.js";
 import {
   TOKEN_PROGRAM_ID,
   getAssociatedTokenAddressSync,
@@ -7,6 +7,7 @@ import {
 } from "@solana/spl-token";
 import idl from "../idl/peer_tutor.json";
 import { PROGRAM_ID, PAYMENT_MINT, toUnits } from "./config.js";
+import { isBookOffer } from "../../shared/bookLoop.js";
 
 // Read-only wallet so we can list offers before anyone connects.
 const readOnlyWallet = () => {
@@ -78,7 +79,8 @@ export async function fetchTutorDetails(program, tutor) {
   const profile = profileInfo
     ? mapProfile(await program.account.tutorProfile.fetch(profilePda(tutor)))
     : null;
-  const offers = tutorOffers.map(mapOffer).sort((a, b) => b.scheduledAt - a.scheduledAt);
+  const offers = tutorOffers.map(mapOffer).filter((offer) => !isBookOffer(offer)).sort((a, b) => b.scheduledAt - a.scheduledAt);
+  if (profile) profile.sessions = offers.filter((offer) => offer.status === "completed").length;
   return { profile, offers };
 }
 
@@ -101,10 +103,24 @@ export const createProfile = (program, name) => {
     .rpc();
 };
 
-export const createOffer = (program, { topic, price, scheduledAt }) => {
+export const createOffer = async (program, { topic, price, scheduledAt, memo, profileName }) => {
   const tutor = program.provider.publicKey;
   const offerId = new BN(Date.now());
   const offer = offerPda(tutor, offerId);
+  const instructions = [];
+  if (profileName && !await program.provider.connection.getAccountInfo(profilePda(tutor), "confirmed")) {
+    instructions.push(await program.methods.createProfile(profileName).accounts({
+      profile: profilePda(tutor), tutor, systemProgram: SystemProgram.programId,
+    }).instruction());
+  }
+  instructions.push(createAssociatedTokenAccountIdempotentInstruction(tutor, ata(PAYMENT_MINT, tutor), tutor, PAYMENT_MINT));
+  if (memo) {
+    instructions.push(new TransactionInstruction({
+      keys: [{ pubkey: tutor, isSigner: true, isWritable: false }],
+      programId: new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"),
+      data: Buffer.from(memo, "utf8"),
+    }));
+  }
   return program.methods
     .createOffer(offerId, topic, new BN(toUnits(price)), new BN(scheduledAt))
     .accounts({
@@ -116,8 +132,7 @@ export const createOffer = (program, { topic, price, scheduledAt }) => {
       tokenProgram: TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
     })
-    // Make sure the tutor has a token account so the payout can land.
-    .preInstructions([createAssociatedTokenAccountIdempotentInstruction(tutor, ata(PAYMENT_MINT, tutor), tutor, PAYMENT_MINT)])
+    .preInstructions(instructions)
     .rpc();
 };
 

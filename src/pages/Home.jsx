@@ -14,6 +14,8 @@ const TOOLS = [
   { tab: "study", mode: "partners", icon: "partner", tone: "amber", title: "Find a study partner", text: "Pair up for accountability on the same subject." },
   { tab: "groups", icon: "users", tone: "blue", title: "Join a study community", text: "Chat, share updates, and study together." },
   { tab: "study", mode: "labs", icon: "flask", tone: "violet", title: "Run a simulation lab", text: "Explore physics, chemistry, and biology." },
+  { tab: "books", icon: "book", tone: "green", title: "Pass a book on", text: "Pass on used books or find one for your course." },
+  { tab: "bounties", icon: "cap", tone: "amber", title: "Unlock academic bounties", text: "Find rewards for your teaching and academic achievements." },
 ];
 
 export default function Home({ setTab }) {

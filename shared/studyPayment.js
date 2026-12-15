@@ -36,6 +36,8 @@ export function buildStudyPayment(order, recentBlockhash) {
   if (order.quote.billing === "metered") {
     tx.add(createAssociatedTokenAccountIdempotentInstruction(payer, account, recipient, mint),
       SystemProgram.transfer({ fromPubkey: payer, toPubkey: recipient, lamports: order.quote.settlementLamports }));
+  } else if (order.quote.createRecipientAccount === true) {
+    tx.add(createAssociatedTokenAccountIdempotentInstruction(payer, account, recipient, mint));
   }
   return tx.add(
     createTransferCheckedInstruction(studyTokenAccount(payer, mint), mint, account, payer, amount, order.quote.decimals),
