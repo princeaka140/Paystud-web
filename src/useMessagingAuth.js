@@ -7,6 +7,7 @@ export function useMessagingAuth() {
   const wallet = useWallet();
   const walletAddress = wallet.publicKey?.toBase58() || "";
   const [session, setSession] = useState(null);
+  const [verifiedWallet, setVerifiedWallet] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -17,6 +18,7 @@ export function useMessagingAuth() {
     }
     const current = await getMessagingSession(walletAddress);
     setSession(current);
+    setVerifiedWallet(walletAddress);
     return current;
   }, [walletAddress]);
 
@@ -29,9 +31,16 @@ export function useMessagingAuth() {
     const check = async () => {
       try {
         const current = await getMessagingSession(walletAddress);
-        if (active) setSession(current);
+        if (active) {
+          setSession(current);
+          setVerifiedWallet(walletAddress);
+          setError("");
+        }
       } catch (e) {
-        if (active) setError(e.message || "Couldn't verify your messaging session.");
+        if (active) {
+          setSession(null);
+          setError(e.message || "Couldn't verify your messaging session.");
+        }
       }
     };
     check();
@@ -50,6 +59,7 @@ export function useMessagingAuth() {
     try {
       const current = await signInForMessaging(wallet, walletAddress);
       setSession(current);
+      setVerifiedWallet(walletAddress);
       return current;
     } catch (e) {
       setError(e.message || "Couldn't sign in to private messaging.");
@@ -59,5 +69,5 @@ export function useMessagingAuth() {
     }
   }, [wallet, walletAddress]);
 
-  return { wallet, walletAddress, session, loading, error, setError, signIn, refreshSession };
+  return { wallet, walletAddress, session: verifiedWallet === walletAddress ? session : null, loading, error, setError, signIn, refreshSession };
 }

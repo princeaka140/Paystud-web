@@ -4,6 +4,12 @@ import react from "@vitejs/plugin-react";
 export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, process.cwd(), ""), ...process.env };
   const mountAi = server => {
+    server.middlewares.use("/api/conversations", async (req, res, next) => {
+      try {
+        const { handleConversations } = await import("./api/conversations.js");
+        await handleConversations(req, res, env);
+      } catch (error) { next(error); }
+    });
     server.middlewares.use("/api/academic-bounties", async (req, res, next) => {
       try {
         const { handleAcademicBounties } = await import("./api/academic-bounties.js");

@@ -1,37 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import Icon from "./icons.jsx";
 import { useMessagingAuth } from "./useMessagingAuth.js";
 import { supabase, supabaseConfigured } from "./supabaseClient.js";
+import { invokeSessionChat } from "./privateMessaging.js";
 import { short } from "./solana/config.js";
 
-async function invokeSessionChat(payload) {
-  const { data, error } = await supabase.functions.invoke("open-session-chat", { body: payload });
-  if (error) {
-    let message = error.message || "Couldn't open the session chat.";
-    if (error.name === "FunctionsFetchError") {
-      message = "Couldn't reach the session chat service. Check your connection and Supabase function deployment.";
-    }
-    if (error.context instanceof Response) {
-      const responseText = await error.context.clone().text();
-      if (responseText) {
-        try {
-          const details = JSON.parse(responseText);
-          message = details?.error || details?.message || responseText;
-        } catch {
-          message = responseText;
-        }
-      } else {
-        message = `${message} (HTTP ${error.context.status})`;
-      }
-    }
-    throw new Error(message);
-  }
-  if (data?.error) throw new Error(data.error);
-  return data;
-}
-
 export function DirectMessagePanel({ threadId, sessionOfferAddress, title, fullPage = false }) {
-  const { wallet, walletAddress, session, loading: authLoading, error: authError, signIn } = useMessagingAuth();
+  const { walletAddress, session, loading: authLoading, error: authError, signIn } = useMessagingAuth();
   const [activeThreadId, setActiveThreadId] = useState(threadId || "");
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
@@ -41,9 +16,15 @@ export function DirectMessagePanel({ threadId, sessionOfferAddress, title, fullP
   const [requestBusy, setRequestBusy] = useState(false);
   const [error, setError] = useState("");
   const bottomRef = useRef(null);
+  const messageListRef = useRef(null);
+  const followMessages = useRef(true);
+  const draftRef = useRef(null);
 
   useEffect(() => {
     setActiveThreadId(threadId || "");
+    setRequestState(null);
+    setDraft("");
+    setError("");
   }, [threadId]);
 
   useEffect(() => {
@@ -79,17 +60,21 @@ export function DirectMessagePanel({ threadId, sessionOfferAddress, title, fullP
       setMessages([]);
       return undefined;
     }
+    setMessages([]);
+    followMessages.current = true;
+    let loadVersion = 0;
     const loadMessages = async () => {
+      const currentVersion = ++loadVersion;
       try {
         const { data, error: queryError } = await supabase
           .from("dm_messages")
           .select("id, sender_id, body, created_at")
           .eq("thread_id", activeThreadId)
-          .order("created_at", { ascending: true })
+          .order("created_at", { ascending: false })
           .limit(200);
-        if (!active) return;
+        if (!active || currentVersion !== loadVersion) return;
         if (queryError) setError(queryError.message);
-        else setMessages(data || []);
+        else { setMessages((data || []).slice().reverse()); setError(""); }
       } catch (e) {
         if (active) setError(e.message || "Couldn't load private messages.");
       }
@@ -113,7 +98,15 @@ export function DirectMessagePanel({ threadId, sessionOfferAddress, title, fullP
     };
   }, [activeThreadId, session]);
 
-  useEffect(() => { bottomRef.current?.scrollIntoView({ block: "nearest" }); }, [messages]);
+  useEffect(() => {
+    if (followMessages.current) bottomRef.current?.scrollIntoView({ block: "nearest" });
+  }, [messages]);
+
+  useEffect(() => {
+    if (!draftRef.current) return;
+    draftRef.current.style.height = "auto";
+    draftRef.current.style.height = Math.min(draftRef.current.scrollHeight + 2, 140) + "px";
+  }, [draft, activeThreadId]);
 
   const sendRequest = async (event) => {
     event.preventDefault();
@@ -186,16 +179,21 @@ export function DirectMessagePanel({ threadId, sessionOfferAddress, title, fullP
   const send = async (event) => {
     event.preventDefault();
     const body = draft.trim();
-    if (!body || !activeThreadId || sending) return;
+    if (!body || body.length > 4000 || !activeThreadId || sending) return;
     setSending(true);
     setError("");
     try {
-      const { error: insertError } = await supabase.from("dm_messages").insert({
+      const { data: sent, error: insertError } = await supabase.from("dm_messages").insert({
         thread_id: activeThreadId,
         body,
-      });
+      }).select("id, sender_id, body, created_at").single();
       if (insertError) setError(insertError.message);
-      else setDraft("");
+      else {
+        followMessages.current = true;
+        setMessages(current => current.some(message => message.id === sent.id) ? current : [...current, sent]);
+        setDraft(current => current.trim() === body ? "" : current);
+        draftRef.current?.focus();
+      }
     } catch (e) {
       setError(e.message || "Couldn't send the message.");
     } finally {
@@ -204,13 +202,13 @@ export function DirectMessagePanel({ threadId, sessionOfferAddress, title, fullP
   };
 
   if (!supabaseConfigured) {
-    return <p className="dm-notice" role="status">Private DMs need Supabase. Configure the Supabase URL and publishable key, then apply the included migration.</p>;
+    return <p className="dm-notice" role="status">Private messaging is currently unavailable.</p>;
   }
 
   return (
     <section className={`dm-panel${fullPage ? " dm-panel-fullpage" : ""}`} aria-label={title || "Private messages"}>
       <div className="dm-panel-heading">
-        <div><p className="eyebrow">PRIVATE CHAT</p><h3>{title || "Direct messages"}</h3></div>
+        <div className="dm-chat-identity"><span className="conversation-avatar" aria-hidden="true"><Icon name="chat" size={22} /></span><div><h3>{title || "Direct messages"}</h3><p className="muted">Private conversation</p></div></div>
         <span className="dm-secure-label"><Icon name="lock" size={14} /> Participants only</span>
       </div>
       {authError && <p className="coral" role="alert">{authError}</p>}
@@ -227,20 +225,38 @@ export function DirectMessagePanel({ threadId, sessionOfferAddress, title, fullP
           {loading && <p className="muted" role="status">Loading conversation…</p>}
           {activeThreadId ? (
             <>
-              <div className="dm-message-list" role="log" aria-live="polite" aria-label="Messages">
-                {!messages.length && !loading && <p className="muted">No messages yet. Start the conversation.</p>}
-                {messages.map((message) => (
-                  <article className={`dm-message${message.sender_id === session.user.id ? " is-own" : ""}`} key={message.id}>
-                    <p>{message.body}</p>
-                    <time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</time>
-                  </article>
-                ))}
+              <div ref={messageListRef} className="dm-message-list" role="log" aria-live="polite" aria-label="Messages" onScroll={() => {
+                const list = messageListRef.current;
+                followMessages.current = list.scrollHeight - list.scrollTop - list.clientHeight < 100;
+              }}>
+                {!messages.length && !loading && <div className="dm-empty"><span className="empty-icon"><Icon name="chat" size={26} /></span><strong>Say hello</strong><p>Plan your session, share a question, or get to know your study partner.</p></div>}
+                {messages.map((message, index) => {
+                  const own = message.sender_id === session.user.id;
+                  const date = new Date(message.created_at);
+                  const showDate = index === 0 || date.toDateString() !== new Date(messages[index - 1].created_at).toDateString();
+                  return <Fragment key={message.id}>
+                    {showDate && <div className="dm-date-divider"><time dateTime={message.created_at}>{date.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}</time></div>}
+                    <article className={
+                      "dm-message" + (own ? " is-own" : "")
+                    } aria-label={own ? "Your message" : "Received message"}>
+                      <p>{message.body}</p>
+                      <div className="dm-message-meta"><time dateTime={message.created_at} title={date.toLocaleString()}>{date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>{own && <span aria-label="Sent"><Icon name="check" size={12} /></span>}</div>
+                    </article>
+                  </Fragment>;
+                })}
                 <span ref={bottomRef} />
               </div>
               <form className="dm-composer" onSubmit={send}>
-                <input maxLength={4000} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Write a private message…" aria-label="Message" />
-                <button className="btn btn-primary" type="submit" disabled={sending || !draft.trim()}>{sending ? "Sending…" : "Send"}</button>
+                <textarea ref={draftRef} rows={1} maxLength={4000} value={draft} onChange={event => setDraft(event.target.value)} placeholder="Write a message…" aria-label="Message" onKeyDown={event => {
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    event.currentTarget.form.requestSubmit();
+                  }
+                }} />
+                <button className="btn btn-primary" type="submit" disabled={sending || !draft.trim()}><span>{sending ? "Sending…" : "Send"}</span><Icon name="arrowUpRight" size={18} /></button>
+                <span className="dm-composer-hint">Enter to send · Shift + Enter for a new line</span>
               </form>
+
             </>
           ) : !loading && requestState?.requestState === "compose" ? (
             <form className="dm-request-compose" onSubmit={sendRequest}>

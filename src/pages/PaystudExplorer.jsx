@@ -42,6 +42,7 @@ export default function PaystudExplorer({
   const searchInput = useRef(null);
   const refreshFeed = useRef(() => {});
   const pageGeneration = useRef(0);
+  const pendingOfferMatches = useRef(null);
   const offers = [...(chain.offers || []), ...(chain.bookOffers || [])];
   useEffect(() => {
     const shortcut = event => {
@@ -109,9 +110,11 @@ export default function PaystudExplorer({
   }, [connection, signature, address]);
   useEffect(() => {
     let active = true;
+    ++pageGeneration.current;
     setQuery(signature || address);
     setDetails(null);
-    setSearchResult(null);
+    setSearchResult(pendingOfferMatches.current);
+    pendingOfferMatches.current = null;
     setLookupError('');
     setSearchError('');
     setFeedError('');
@@ -200,6 +203,7 @@ export default function PaystudExplorer({
         limit: 25,
         before: cursor
       }, 'confirmed');
+      if (generation !== pageGeneration.current) return;
       if (account) setSearchResult(current => current?.address?.equals(account.address) ? {
         ...current,
         signatures: [...new Map([...current.signatures, ...older].map(item => [item.signature, item])).values()],
@@ -210,7 +214,7 @@ export default function PaystudExplorer({
         setHasMore(older.length === 25);
       }
     } catch (error) {
-      setFeedError('Could not load older transactions. ' + error.message);
+      if (generation === pageGeneration.current) setFeedError('Could not load older transactions. ' + error.message);
     } finally {
       setLoadingMore(false);
     }
@@ -235,11 +239,13 @@ export default function PaystudExplorer({
     }
     const matches = mainnet ? [] : offers.filter(offer => offer.offerId.toString() === value);
     if (matches.length) {
-      if (signature || address) onCloseTransaction();
-      setSearchResult({
-        type: 'offer-id',
-        offers: matches
-      });
+      const result = { type: 'offer-id', offers: matches };
+      if (signature || address) {
+        pendingOfferMatches.current = result;
+        onCloseTransaction();
+      } else {
+        setSearchResult(result);
+      }
       return;
     }
     if (/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(value)) {
@@ -333,8 +339,7 @@ export default function PaystudExplorer({
             <Address value={offer.address} />
           </div>
           <strong>
-            {fromUnits(offer.price)}
-            {TOKEN_SYMBOL}
+            {fromUnits(offer.price)}{' '}{TOKEN_SYMBOL}
           </strong>
         </article>)}
       </div>
@@ -364,8 +369,7 @@ export default function PaystudExplorer({
           <div>
             <dt>SOL balance</dt>
             <dd className="px-account-balance">
-              {sol(accountResult.account?.lamports)}
-              <small>SOL</small>
+              {sol(accountResult.account?.lamports)}{' '}<small>SOL</small>
             </dd>
           </div>
           <div>
@@ -396,8 +400,7 @@ export default function PaystudExplorer({
             <div>
               <dt>Contribution / price</dt>
               <dd>
-                {fromUnits(accountResult.offer.price)}
-                {TOKEN_SYMBOL}
+                {fromUnits(accountResult.offer.price)}{' '}{TOKEN_SYMBOL}
               </dd>
             </div>
             <div>

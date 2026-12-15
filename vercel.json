@@ -8,6 +8,14 @@
     {
       "source": "/Paystud-Explorer/:path*",
       "destination": "/index.html"
+    },
+    {
+      "source": "/conversations",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/chat/:path*",
+      "destination": "/index.html"
     }
   ]
 }

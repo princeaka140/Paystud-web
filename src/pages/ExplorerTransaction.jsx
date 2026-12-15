@@ -194,8 +194,7 @@ export default function ExplorerTransaction({
             </div>
             <div>
               <strong>
-                {fromUnits(offer.price)}
-                {TOKEN_SYMBOL}
+                {fromUnits(offer.price)}{' '}{TOKEN_SYMBOL}
               </strong>
               <span className="px-label">Current state · {offer.status}</span>
             </div>
@@ -334,8 +333,7 @@ export default function ExplorerTransaction({
                   <Address value={change.mint} />
                 </td>
                 <td className={'px-mono ' + (change.amount.startsWith('-') ? 'px-negative' : 'px-positive')}>
-                  {change.amount}
-                  {change.mint === PAYMENT_MINT.toString() ? TOKEN_SYMBOL : 'tokens'}
+                  {change.amount}{' '}{change.mint === PAYMENT_MINT.toString() ? TOKEN_SYMBOL : 'tokens'}
                 </td>
               </tr>)}
             </tbody>

@@ -18,6 +18,7 @@ import Teach from "./pages/Teach.jsx";
 import Wallet from "./pages/Wallet.jsx";
 import BookLoop from "./pages/BookLoop.jsx";
 import AcademicBounties from "./pages/AcademicBounties.jsx";
+import Conversations from "./pages/Conversations.jsx";
 
 const TABS = [
   ["home", "Overview", "home", Home],
@@ -26,6 +27,7 @@ const TABS = [
   ["learn", "Find a tutor", "cap", Learn],
   ["teach", "Teach", "users", Teach],
   ["study", "Study tools", "cards", Study],
+  ["conversations", "Conversations", "inbox", Conversations],
   ["groups", "Study groups", "chat", Groups],
   ["books", "Book Loop", "book", BookLoop],
   ["bounties", "Academic bounties", "cap", AcademicBounties],
@@ -65,7 +67,7 @@ function ThemeToggle({ theme, onToggle }) {
 }
 
 export default function App() {
-  const [tab, setTab] = useState("home");
+  const [tab, setTab] = useState(() => window.location.pathname.replace(/\/$/, "") === "/conversations" ? "conversations" : "home");
   const [studyMode, setStudyMode] = useState("flashcards");
   const [screen, setScreen] = useState("preview");
   const [pathname, setPathname] = useState(() => window.location.pathname);
@@ -83,6 +85,8 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       setPathname(window.location.pathname);
+      if (window.location.pathname.replace(/\/$/, "") === "/conversations") setTab("conversations");
+      else if (window.location.pathname === "/") setTab(window.history.state?.paystudTab || "home");
       setNavOpen(false);
       if (!window.location.hash) window.scrollTo(0, 0);
     };
@@ -158,6 +162,7 @@ export default function App() {
   const openExplorer = () => navigate("/Paystud-Explorer");
   const openExplorerTransaction = (signature) => navigate(paystudTxPath(signature));
   const goToTab = (key, mode) => {
+    navigate(key === "conversations" ? "/conversations" : "/", { paystudTab: key });
     setTab(key);
     if (key === "study" && mode) setStudyMode(mode);
     setNavOpen(false);
@@ -186,7 +191,7 @@ export default function App() {
     return (
       <Suspense fallback={<main className="full-chat-page"><p className="muted">Opening chat…</p></main>}>
         <ChatPage sessionOfferAddress={chatMatch[1].toLowerCase() === "session" ? chatIdentifier : undefined}
-          threadId={chatMatch[1].toLowerCase() === "thread" ? chatIdentifier : undefined} title={chatTitle} onBack={closeChat} />
+          threadId={chatMatch[1].toLowerCase() === "thread" ? chatIdentifier : undefined} key={`${chain.publicKey.toBase58()}-${chatMatch[1]}-${chatIdentifier}`} title={chatTitle} onBack={closeChat} onConversations={() => goToTab("conversations")} />
       </Suspense>
     );
   }
@@ -256,7 +261,7 @@ export default function App() {
         <main id="app" className="workspace-main" tabIndex="-1">
           {TABS.map(([key, , , Page]) => (
             <section key={key} hidden={tab !== key}>
-              <Page key={["study", "books", "bounties"].includes(key) ? chain.publicKey.toBase58() : key} active={tab === key} setTab={goToTab} onOpenChat={openChat} {...(key === "study" ? { mode: studyMode, setMode: setStudyMode } : {})} />
+              <Page key={["study", "books", "bounties", "conversations"].includes(key) ? chain.publicKey.toBase58() : key} active={tab === key} setTab={goToTab} onOpenChat={openChat} {...(key === "study" ? { mode: studyMode, setMode: setStudyMode } : {})} />
             </section>
           ))}
         </main>
