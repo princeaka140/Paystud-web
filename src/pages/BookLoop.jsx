@@ -160,7 +160,7 @@ export default function BookLoop({ active = true, onOpenChat }) {
           {reader && offer.status === 'booked' && (clock < offer.scheduledAt || clock >= offer.scheduledAt + NO_SHOW_WINDOW) && <button className="btn" type="button" disabled={busy} onClick={() => perform('Book reservation refunded', '', program => refund(program, offer))}>Cancel and refund</button>}
           {giver && offer.status === 'delivered' && clock >= offer.deliveredAt + REVIEW_WINDOW && <button className="btn" type="button" disabled={busy} onClick={() => perform('Book payment claimed after review window', '', program => claimAfterTimeout(program, offer))}>Claim payment after 72 hours</button>}
           {(giver || reader) && offer.status !== 'open' && <SessionChatButton offerAddress={address} label="Pickup chat" onOpenChat={onOpenChat} />}
-          <a className="text-btn" href={addrUrl(address)} target="_blank" rel="noreferrer">View on devnet ↗</a>
+          <a className="text-btn" href={addrUrl(address)} target="_blank" rel="noreferrer">View in PayStud Explorer ↗</a>
         </div>
         {giver && offer.status === 'booked' && clock < offer.scheduledAt && <p className="muted">Handoff confirmation opens at the pickup time. The recipient can confirm receipt earlier.</p>}
         {reader && reserved && <p className="muted">Confirm receipt after collecting the book to release your payment to the giver.</p>}

@@ -75,7 +75,7 @@ export default function App() {
   const menuButton = useRef(null);
   const menu = useRef(null);
   const chain = useChain();
-  const explorerMatch = pathname.match(/^\/paystud-explorer(?:\/([^/]+))?\/?$/i);
+  const explorerMatch = pathname.match(/^\/paystud-explorer(?:\/(?:(address)\/)?([^/]+))?\/?$/i);
   const chatMatch = pathname.match(/^\/chat\/(session|thread)\/([^/]+)\/?$/i);
   const chatIdentifier = chatMatch ? safeDecodePathPart(chatMatch[2]) : "";
   const chatTitle = new URLSearchParams(window.location.search).get("title") || "Private chat";
@@ -155,7 +155,7 @@ export default function App() {
     setNavOpen(false);
     window.scrollTo(0, 0);
   };
-  const openExplorer = () => navigate("/Paystud-explorer");
+  const openExplorer = () => navigate("/Paystud-Explorer");
   const openExplorerTransaction = (signature) => navigate(paystudTxPath(signature));
   const goToTab = (key, mode) => {
     setTab(key);
@@ -194,7 +194,7 @@ export default function App() {
   if (explorerMatch || !chain.connected) {
     const isPreview = !explorerMatch && screen === "preview";
     return (
-      <div className="public-site">
+      <div className={`public-site${explorerMatch ? " explorer-site" : ""}`}>
         <a className="skip-link" href="#main-content">Skip to content</a>
         <header className="site-header">
           <div className="site-header-inner">
@@ -204,7 +204,7 @@ export default function App() {
                 <a href="#how-it-works" onClick={() => setNavOpen(false)}>How it works</a>
                 <a href="#why" onClick={() => setNavOpen(false)}>Why Solana</a>
                 <a href="#faq" onClick={() => setNavOpen(false)}>FAQ</a>
-                <a href="/Paystud-explorer" onClick={(event) => { if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); openExplorer(); }}>Explorer <Icon name="arrowUpRight" size={13} /></a>
+                <a href="/Paystud-Explorer" onClick={(event) => { if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); openExplorer(); }}>Explorer <Icon name="arrowUpRight" size={13} /></a>
               </nav>
             )}
             <div className="site-actions">
@@ -216,7 +216,7 @@ export default function App() {
         </header>
         <main id="main-content" className="site-main">
           {explorerMatch
-            ? <PaystudExplorer signature={explorerMatch[1] || ""} onOpenTransaction={openExplorerTransaction} onCloseTransaction={openExplorer} />
+            ? <PaystudExplorer signature={explorerMatch[1] ? "" : safeDecodePathPart(explorerMatch[2] || "")} address={explorerMatch[1] ? safeDecodePathPart(explorerMatch[2] || "") : ""} onNavigate={navigate} onOpenTransaction={openExplorerTransaction} onCloseTransaction={openExplorer} />
             : isPreview
               ? <Preview onGetStarted={openAuth} onSeeMore={openExplorer} onOpenTransaction={openExplorerTransaction} />
               : <SignIn onBackToPreview={goHome} />}

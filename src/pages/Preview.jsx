@@ -132,7 +132,7 @@ function LiveActivity({ onSeeMore, onOpenTransaction }) {
       <div className="program-address">
         <span>Devnet program</span><code>{address}</code>
         <button type="button" className="inline-action" onClick={copyAddress} onBlur={() => setCopyLabel("Copy")} aria-live="polite"><Icon name="copy" size={14} />{copyLabel}</button>
-        <a className="inline-action" href={addrUrl(address)} target="_blank" rel="noreferrer">Solana Explorer <Icon name="arrowUpRight" size={14} /></a>
+        <a className="inline-action" href={addrUrl(address)} target="_blank" rel="noreferrer">PayStud Explorer <Icon name="arrowUpRight" size={14} /></a>
       </div>
     </section>
   );

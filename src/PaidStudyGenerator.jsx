@@ -176,7 +176,7 @@ export default function PaidStudyGenerator({ kind, onResult }) {
           {order.tokens && <p className="muted">{order.tokens.input.toLocaleString()} input tokens · {order.tokens.output.toLocaleString()} output tokens</p>}
           {order.settlement?.finalized && <p className="muted">{formatMicros(order.settlement.refundMicros)} {symbol} returned to your wallet.{" "}
             <a href={txUrl(order.settlement.signature)} target="_blank" rel="noreferrer">View settlement ↗</a></p>}
-          {order.signature && <a className="sig" href={devnet ? txUrl(order.signature) : `https://explorer.solana.com/tx/${encodeURIComponent(order.signature)}`} target="_blank" rel="noreferrer">View {devnet ? "devnet" : "original"} payment ↗</a>}
+          {order.signature && <a className="sig" href={devnet ? txUrl(order.signature) : txUrl(order.signature) + "?cluster=mainnet-beta"} target="_blank" rel="noreferrer">View {devnet ? "devnet" : "original"} payment ↗</a>}
           <p className="muted">Request ID <code>{order.id}</code></p>
           {typeof order.retryInput === "string" && <RetryGeneration key={order.id} order={order} tool={tool} busy={busy} onRetry={retry} />}
           <div className="study-purchase-actions"><button type="button" className="btn" disabled={busy} onClick={() => resume(order.id)}>Check request</button>

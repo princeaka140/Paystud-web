@@ -1,5 +1,13 @@
 {
   "functions": {
-    "api/study-ai.js": { "maxDuration": 300 }
-  }
+    "api/study-ai.js": {
+      "maxDuration": 300
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/Paystud-Explorer/:path*",
+      "destination": "/index.html"
+    }
+  ]
 }

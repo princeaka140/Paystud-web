@@ -1,606 +1,537 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { PublicKey } from "@solana/web3.js";
-import { useConnection } from "@solana/wallet-adapter-react";
-import { useChain } from "../ChainContext.jsx";
-import { fetchOfferAtAddress, isOfferAccountData } from "../solana/program.js";
-import { PROGRAM_ID, TOKEN_SYMBOL, addrUrl, fromUnits, short, txUrl } from "../solana/config.js";
-import Icon from "../icons.jsx";
-
-const FEED_PAGE_SIZE = 50;
-
-const formatTime = (blockTime, slot) => blockTime
-  ? new Date(blockTime * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
-  : `Slot ${slot}`;
-
-const instructionTitle = (name) => name
-  .split("_")
-  .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-  .join(" ");
-
-function transactionKeys(transaction) {
-  const message = transaction.transaction.message;
-  const staticKeys = message.staticAccountKeys || message.accountKeys || [];
-  const loaded = transaction.meta?.loadedAddresses;
-  return [...staticKeys, ...(loaded?.writable || []), ...(loaded?.readonly || [])];
-}
-
-function uniqueKeys(keys) {
-  return [...new Map(keys.map((key) => [key.toBase58(), key])).values()];
-}
-
-async function fetchAccountInfoMap(connection, keys) {
-  const unique = uniqueKeys(keys);
-  const infos = [];
-  for (let index = 0; index < unique.length; index += 100) {
-    const batch = await connection.getMultipleAccountsInfo(unique.slice(index, index + 100), "confirmed");
-    infos.push(...batch);
-  }
-  return new Map(unique.map((key, index) => [key.toBase58(), infos[index]]));
-}
-
-function decodeInstructions(transaction, keys, program) {
-  const message = transaction.transaction.message;
-  const instructions = message.compiledInstructions || message.instructions || [];
-  return instructions.map((instruction, index) => {
-    const accountIndexes = Array.from(instruction.accountKeyIndexes || instruction.accounts || []);
-    const accountMetas = accountIndexes.map((accountIndex) => ({
-      pubkey: keys[accountIndex],
-      isSigner: message.isAccountSigner(accountIndex),
-      isWritable: message.isAccountWritable(accountIndex),
-    }));
-    const programId = keys[instruction.programIdIndex];
-    let decoded = null;
-    let decodeError = "";
-    if (programId?.equals(PROGRAM_ID)) {
-      try {
-        decoded = program.coder.instruction.decode(instruction.data, "base58");
-      } catch (error) {
-        decodeError = error?.message || String(error);
-      }
-    }
-
-    let formatted = null;
-    if (decoded) {
-      try {
-        formatted = program.coder.instruction.format(decoded, accountMetas);
-      } catch (error) {
-        decodeError = error?.message || String(error);
-      }
-    }
-
-    return {
-      index,
-      programId,
-      name: decoded ? instructionTitle(decoded.name) : programId?.equals(PROGRAM_ID) ? "Unrecognized PayStud instruction" : short(programId),
-      args: formatted?.args || [],
-      accounts: formatted?.accounts || accountMetas.map((account, accountIndex) => ({ ...account, name: `Account ${accountIndex + 1}` })),
-      rawData: instruction.data,
-      decodeError,
-      isPayStud: !!programId?.equals(PROGRAM_ID),
-    };
-  });
-}
-
-function formatTokenAmount(amount, decimals) {
-  const negative = amount < 0n;
-  const absolute = negative ? -amount : amount;
-  const divisor = 10n ** BigInt(decimals);
-  const whole = (absolute / divisor).toString();
-  const fraction = decimals ? (absolute % divisor).toString().padStart(decimals, "0").replace(/0+$/, "") : "";
-  const sign = negative ? "−" : amount > 0n ? "+" : "";
-  return `${sign}${whole}${fraction ? `.${fraction}` : ""}`;
-}
-
-function tokenBalanceChanges(meta, keys) {
-  const before = new Map((meta?.preTokenBalances || []).map((balance) => [`${balance.accountIndex}:${balance.mint}`, balance]));
-  const after = new Map((meta?.postTokenBalances || []).map((balance) => [`${balance.accountIndex}:${balance.mint}`, balance]));
-  const balanceKeys = new Set([...before.keys(), ...after.keys()]);
-
-  return [...balanceKeys].flatMap((key) => {
-    const previous = before.get(key);
-    const current = after.get(key);
-    const decimals = current?.uiTokenAmount.decimals ?? previous?.uiTokenAmount.decimals ?? 0;
-    const amountBefore = BigInt(previous?.uiTokenAmount.amount || "0");
-    const amountAfter = BigInt(current?.uiTokenAmount.amount || "0");
-    const change = amountAfter - amountBefore;
-    if (change === 0n) return [];
-    const accountIndex = Number(key.split(":")[0]);
-    return [{
-      owner: current?.owner || previous?.owner || keys[accountIndex]?.toBase58() || "Unknown account",
-      mint: current?.mint || previous?.mint,
-      decimals,
-      amount: formatTokenAmount(change, decimals),
-    }];
-  });
-}
-
-function nativeBalanceChanges(transaction, keys) {
-  const meta = transaction.meta;
-  if (!meta) return [];
-  return keys.flatMap((address, index) => {
-    const before = BigInt(meta.preBalances[index] || 0);
-    const after = BigInt(meta.postBalances[index] || 0);
-    const change = after - before;
-    if (change === 0n) return [];
-    const value = Number(change) / 1_000_000_000;
-    return [{
-      address,
-      index,
-      isSigner: transaction.transaction.message.isAccountSigner(index),
-      amount: `${value > 0 ? "+" : ""}${value.toFixed(6)} SOL`,
-    }];
-  });
-}
-
-function TransactionDetails({ details, profiles, onClose }) {
-  const { transaction, signature, keys, instructions, offers, nativeChanges, tokenChanges } = details;
-  const meta = transaction.meta;
-  const signers = keys.filter((_, index) => transaction.transaction.message.isAccountSigner(index));
-
-  return (
-    <section className="explorer-transaction-details" aria-label="Transaction details">
-      <header className="explorer-detail-header">
-        <div>
-          <p className="eyebrow">TRANSACTION DETAILS</p>
-          <h2>{short(signature)}</h2>
-          <span className={`explorer-status${meta?.err ? " is-failed" : ""}`}>{meta?.err ? "Failed" : "Confirmed"}</span>
-          <p className="explorer-full-signature">{signature}</p>
-        </div>
-        <div className="explorer-detail-header-actions">
-          <a className="btn btn-sm" href={txUrl(signature)} target="_blank" rel="noreferrer">Open hash in Solana Explorer ↗</a>
-          <button className="btn btn-sm" type="button" onClick={onClose}>Back to live transactions</button>
-        </div>
-      </header>
-
-      <div className="explorer-summary-grid">
-        <article className="surface explorer-summary-item"><span>Slot</span><strong>{transaction.slot.toLocaleString()}</strong></article>
-        <article className="surface explorer-summary-item"><span>Time</span><strong>{formatTime(transaction.blockTime, transaction.slot)}</strong></article>
-        <article className="surface explorer-summary-item"><span>Network fee</span><strong>{meta ? `${(meta.fee / 1_000_000_000).toFixed(6)} SOL` : "Unavailable"}</strong></article>
-        <article className="surface explorer-summary-item"><span>Compute units</span><strong>{meta?.computeUnitsConsumed?.toLocaleString() || "Unavailable"}</strong></article>
-        <article className="surface explorer-summary-item"><span>Recent blockhash</span><strong className="sig">{short(transaction.transaction.message.recentBlockhash || "")}</strong></article>
-      </div>
-
-      {meta?.err && (
-        <section className="surface explorer-panel">
-          <h3>Execution error</h3>
-          <pre className="explorer-logs">{JSON.stringify(meta.err, null, 2)}</pre>
-        </section>
-      )}
-
-      <section className="surface explorer-panel">
-        <div className="explorer-panel-heading">
-          <div><p className="eyebrow">WHO SIGNED</p><h3>Users and fee payer</h3></div>
-          <span className="muted">{signers.length} signer{signers.length === 1 ? "" : "s"}</span>
-        </div>
-        <div className="explorer-user-grid">
-          <div><span className="explorer-field-label">Fee payer</span><a className="sig" href={addrUrl(keys[0]?.toBase58() || "")} target="_blank" rel="noreferrer">{keys[0]?.toBase58() || "Unavailable"}</a></div>
-          {signers.map((signer) => (
-            <div key={signer.toBase58()}><span className="explorer-field-label">Signer / user</span><a className="sig" href={addrUrl(signer.toBase58())} target="_blank" rel="noreferrer">{signer.toBase58()}</a></div>
-          ))}
-        </div>
-      </section>
-
-      <section className="surface explorer-panel">
-        <div className="explorer-panel-heading">
-          <div><p className="eyebrow">WHAT HAPPENED</p><h3>Instructions</h3></div>
-          <span className="muted">{instructions.length} instruction{instructions.length === 1 ? "" : "s"}</span>
-        </div>
-        {instructions.length ? (
-          <div className="explorer-instruction-list">
-            {instructions.map((instruction) => (
-              <details className="explorer-instruction" key={`${instruction.index}-${instruction.programId?.toBase58()}`} open={instruction.isPayStud}>
-                <summary>
-                  <span className="explorer-instruction-number">{String(instruction.index + 1).padStart(2, "0")}</span>
-                  <span><strong>{instruction.name}</strong><small>{instruction.isPayStud ? "PayStud program" : `Program ${short(instruction.programId)}`}</small></span>
-                </summary>
-                <p className="explorer-program-address">
-                  Program ID <a className="sig" href={addrUrl(instruction.programId.toBase58())} target="_blank" rel="noreferrer">{instruction.programId.toBase58()}</a>
-                </p>
-                {instruction.args.length > 0 && (
-                  <div className="explorer-argument-list">
-                    {instruction.args.map((argument) => (
-                      <div key={argument.name}><span>{instructionTitle(argument.name)}</span><strong>{argument.data}</strong></div>
-                    ))}
-                  </div>
-                )}
-                {instruction.decodeError && <p className="muted">Instruction arguments could not be decoded: {instruction.decodeError}</p>}
-                <div className="explorer-account-list">
-                  {instruction.accounts.map((account, accountIndex) => (
-                    <div className="explorer-account-row" key={`${account.pubkey.toBase58()}-${accountIndex}`}>
-                      <span>{account.name || `Account ${accountIndex + 1}`}</span>
-                      <a className="sig" href={addrUrl(account.pubkey.toBase58())} target="_blank" rel="noreferrer">{account.pubkey.toBase58()}</a>
-                      <span className="explorer-account-flags">
-                        {account.isSigner && <i>Signer</i>}
-                        {account.isWritable && <i>Writable</i>}
-                        {!account.isSigner && !account.isWritable && <i>Read only</i>}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                <details className="explorer-raw-data"><summary>Raw instruction data</summary><code>{instruction.rawData}</code></details>
-              </details>
-            ))}
-          </div>
-        ) : <p className="muted">No top-level instructions were returned for this transaction.</p>}
-      </section>
-
-      <section className="surface explorer-panel">
-        <div className="explorer-panel-heading">
-          <div><p className="eyebrow">PAYMENT FLOW</p><h3>Balance changes</h3></div>
-        </div>
-        <div className="explorer-balance-section">
-          <h4>SOL changes</h4>
-          {nativeChanges.length ? nativeChanges.map((change) => (
-            <div className="explorer-balance-row" key={`${change.address.toBase58()}-${change.index}`}>
-              <span>{change.isSigner ? "User / signer" : "Account"}</span>
-              <a className="sig" href={addrUrl(change.address.toBase58())} target="_blank" rel="noreferrer">{change.address.toBase58()}</a>
-              <strong className={change.amount.startsWith("+") ? "mint" : "coral"}>{change.amount}</strong>
-            </div>
-          )) : <p className="muted">No SOL balance changes.</p>}
-        </div>
-        <div className="explorer-balance-section">
-          <h4>Token changes</h4>
-          {tokenChanges.length ? tokenChanges.map((change, index) => (
-            <div className="explorer-balance-row" key={`${change.owner}-${change.mint}-${index}`}>
-              <span>Token account owner</span>
-              <a className="sig" href={addrUrl(change.owner)} target="_blank" rel="noreferrer">{change.owner}</a>
-              <strong className={change.amount.startsWith("+") ? "mint" : "coral"}>{change.amount} · {short(change.mint)}</strong>
-            </div>
-          )) : <p className="muted">No token balance changes.</p>}
-        </div>
-      </section>
-
-      {offers.length > 0 && (
-        <section className="surface explorer-panel">
-          <div className="explorer-panel-heading">
-            <div><p className="eyebrow">PAYSTUD CONTEXT</p><h3>Related tutoring offers</h3></div>
-            <span className="muted">Current on-chain state</span>
-          </div>
-          {offers.map((offer) => (
-            <div className="explorer-offer-detail" key={offer.address.toBase58()}>
-              <div className="explorer-offer-title"><span className={`explorer-status is-${offer.status}`}>{offer.status}</span><strong>{offer.topic}</strong></div>
-              <dl className="explorer-detail-grid">
-                <div><dt>Offer ID</dt><dd>{offer.offerId.toString()}</dd></div>
-                <div><dt>Price</dt><dd>{fromUnits(offer.price)} {TOKEN_SYMBOL}</dd></div>
-                <div><dt>Tutor</dt><dd>{profiles[offer.tutor.toBase58()]?.name || "Tutor"} · {short(offer.tutor)}</dd></div>
-                <div><dt>Student</dt><dd>{offer.status === "open" ? "Not booked" : short(offer.student)}</dd></div>
-                <div><dt>Scheduled</dt><dd>{formatTime(offer.scheduledAt, offer.scheduledAt)}</dd></div>
-                <div><dt>Offer account</dt><dd><a className="sig" href={addrUrl(offer.address.toBase58())} target="_blank" rel="noreferrer">{offer.address.toBase58()}</a></dd></div>
-              </dl>
-            </div>
-          ))}
-        </section>
-      )}
-
-      <section className="surface explorer-panel">
-        <div className="explorer-panel-heading">
-          <div><p className="eyebrow">NETWORK TRACE</p><h3>Program logs</h3></div>
-          <span className="muted">{meta?.logMessages?.length || 0} entries</span>
-        </div>
-        {meta?.logMessages?.length ? (
-          <details className="explorer-log-details">
-            <summary>Show logs</summary>
-            <pre className="explorer-logs">{meta.logMessages.join("\n")}</pre>
-          </details>
-        ) : <p className="muted">No logs were returned for this transaction.</p>}
-      </section>
-    </section>
-  );
-}
-
-export default function PaystudExplorer({ signature, onOpenTransaction, onCloseTransaction }) {
-  const { connection } = useConnection();
-  const { offers: liveOffers, profiles, readProgram } = useChain();
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Connection, PublicKey, clusterApiUrl } from '@solana/web3.js';
+import { useConnection } from '@solana/wallet-adapter-react';
+import { useChain } from '../ChainContext.jsx';
+import { fetchOfferAtAddress, getProgram, isOfferAccountData } from '../solana/program.js';
+import { PROGRAM_ID, PAYMENT_MINT, TOKEN_SYMBOL, fromUnits } from '../solana/config.js';
+import { transactionKeys, uniqueKeys, fetchAccountInfoMap, decodeInstructions, nativeBalanceChanges, tokenBalanceChanges } from '../solana/explorerData.js';
+import { Address, ActivityTable, CopyButton, Empty, addressPath, transactionPath, sol } from './ExplorerUi.jsx';
+import ExplorerTransaction from './ExplorerTransaction.jsx';
+import Icon from '../icons.jsx';
+import './PaystudExplorer.css';
+export default function PaystudExplorer({
+  signature = '',
+  address = '',
+  onOpenTransaction,
+  onCloseTransaction,
+  onNavigate
+}) {
+  const {
+    connection: walletConnection
+  } = useConnection();
+  const chain = useChain();
+  const mainnet = new URLSearchParams(window.location.search).get('cluster') === 'mainnet-beta';
+  const connection = useMemo(() => mainnet ? new Connection(clusterApiUrl('mainnet-beta'), 'confirmed') : walletConnection, [mainnet, walletConnection]);
+  const program = useMemo(() => getProgram(connection), [connection]);
+  const network = mainnet ? 'Solana Mainnet' : 'Solana Devnet';
   const [transactions, setTransactions] = useState([]);
   const [before, setBefore] = useState(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingFeed, setLoadingFeed] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [feedError, setFeedError] = useState("");
-  const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState("");
+  const [feedError, setFeedError] = useState('');
+  const [query, setQuery] = useState(signature || address);
+  const [filter, setFilter] = useState('all');
+  const [searchError, setSearchError] = useState('');
   const [searchResult, setSearchResult] = useState(null);
-  const [selectedTransaction, setSelectedTransaction] = useState(null);
-  const [transactionDetailError, setTransactionDetailError] = useState("");
-  const [loadingSignature, setLoadingSignature] = useState("");
-  const feedRequestInFlight = useRef(false);
-  const lastFeedRefreshAt = useRef(0);
-  const transactionRequestInFlight = useRef(false);
-
-  const loadLatest = useCallback(async (background = false) => {
-    if (feedRequestInFlight.current || document.hidden) return;
-    const now = Date.now();
-    if (background && now - lastFeedRefreshAt.current < 15_000) return;
-    feedRequestInFlight.current = true;
-    lastFeedRefreshAt.current = now;
-    try {
-      const latest = await connection.getSignaturesForAddress(PROGRAM_ID, { limit: FEED_PAGE_SIZE }, "confirmed");
-      setTransactions((current) => {
-        const known = new Set(current.map((item) => item.signature));
-        return [...latest.filter((item) => !known.has(item.signature)), ...current]
-          .sort((a, b) => (b.blockTime || 0) - (a.blockTime || 0));
-      });
-      setBefore((current) => current || latest[latest.length - 1]?.signature || null);
-      setHasMore(latest.length === FEED_PAGE_SIZE);
-      setFeedError("");
-    } catch (error) {
-      setFeedError(`Couldn't load live transactions from devnet. ${error?.message || "Check your connection and try again."}`);
-    } finally {
-      feedRequestInFlight.current = false;
-      setLoadingFeed(false);
-    }
-  }, [connection]);
-
+  const [details, setDetails] = useState(null);
+  const [lookupError, setLookupError] = useState('');
+  const [loadingLookup, setLoadingLookup] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [updated, setUpdated] = useState(null);
+  const searchInput = useRef(null);
+  const refreshFeed = useRef(() => {});
+  const pageGeneration = useRef(0);
+  const offers = [...(chain.offers || []), ...(chain.bookOffers || [])];
   useEffect(() => {
-    if (signature) return undefined;
-    loadLatest();
-    const timer = window.setInterval(() => loadLatest(true), 15_000);
-    const onFocus = () => loadLatest(true);
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onFocus);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onFocus);
-    };
-  }, [loadLatest, signature]);
-
-  useEffect(() => {
-    if (signature) return undefined;
-    let subscriptionId;
-    let debounceId;
-    try {
-      subscriptionId = connection.onLogs(PROGRAM_ID, () => {
-        window.clearTimeout(debounceId);
-        debounceId = window.setTimeout(() => loadLatest(true), 500);
-      }, "confirmed");
-    } catch (error) {
-      setFeedError(`Live transaction notifications are unavailable; automatic refresh continues every 15 seconds. ${error?.message || String(error)}`);
-    }
-    return () => {
-      window.clearTimeout(debounceId);
-      if (subscriptionId !== undefined) {
-        connection.removeOnLogsListener(subscriptionId).catch((error) => {
-          console.error("Could not remove PayStud log subscription.", error);
-        });
+    const shortcut = event => {
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !/INPUT|TEXTAREA|SELECT/.test(event.target.tagName) && !event.target.isContentEditable) {
+        event.preventDefault();
+        searchInput.current?.focus();
       }
     };
-  }, [connection, loadLatest, signature]);
-
-  const loadOlder = async () => {
-    if (!before || loadingMore) return;
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+  useEffect(() => {
+    if (signature || address) return;
+    let active = true,
+      busy = false,
+      lastRefresh = 0,
+      firstPage = true;
+    const generation = ++pageGeneration.current;
+    setTransactions([]);
+    setBefore(null);
+    setHasMore(false);
+    setLoadingFeed(true);
+    setFeedError('');
+    const refresh = async (background = false) => {
+      if (busy || !active || background && (document.hidden || Date.now() - lastRefresh < 15000)) return;
+      busy = true;
+      lastRefresh = Date.now();
+      try {
+        const latest = await connection.getSignaturesForAddress(PROGRAM_ID, {
+          limit: 50
+        }, 'confirmed');
+        if (!active) return;
+        setTransactions(current => {
+          const next = new Map(current.map(item => [item.signature, item]));
+          latest.forEach(item => next.set(item.signature, item));
+          return [...next.values()].sort((a, b) => b.slot - a.slot);
+        });
+        if (firstPage) {
+          setBefore(latest.at(-1)?.signature || null);
+          setHasMore(latest.length === 50);
+          firstPage = false;
+        }
+        setFeedError('');
+        setUpdated(new Date());
+      } catch (error) {
+        if (active) setFeedError('Could not load transactions. ' + error.message);
+      } finally {
+        busy = false;
+        if (active) setLoadingFeed(false);
+      }
+    };
+    refreshFeed.current = () => refresh();
+    refresh();
+    const timer = setInterval(() => refresh(true), 15000);
+    const focus = () => refresh(true);
+    window.addEventListener('focus', focus);
+    document.addEventListener('visibilitychange', focus);
+    return () => {
+      active = false;
+      if (pageGeneration.current === generation) pageGeneration.current++;
+      clearInterval(timer);
+      window.removeEventListener('focus', focus);
+      document.removeEventListener('visibilitychange', focus);
+    };
+  }, [connection, signature, address]);
+  useEffect(() => {
+    let active = true;
+    setQuery(signature || address);
+    setDetails(null);
+    setSearchResult(null);
+    setLookupError('');
+    setSearchError('');
+    setFeedError('');
+    if (!signature && !address) {
+      setLoadingLookup(false);
+      return () => {
+        active = false;
+      };
+    }
+    setLoadingLookup(true);
+    (async () => {
+      try {
+        if (signature) {
+          if (!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature)) throw new Error('Enter a valid Solana transaction signature.');
+          const transaction = await connection.getTransaction(signature, {
+            commitment: 'confirmed',
+            maxSupportedTransactionVersion: 0
+          });
+          if (!transaction) throw new Error('Transaction not found on ' + network + '. It may still be confirming.');
+          const keys = transactionKeys(transaction);
+          const result = {
+            signature,
+            transaction,
+            keys,
+            instructions: decodeInstructions(transaction, keys, program),
+            offers: [],
+            nativeChanges: nativeBalanceChanges(transaction, keys),
+            tokenChanges: tokenBalanceChanges(transaction.meta, keys),
+            program,
+            network
+          };
+          if (!active) return;
+          setDetails(result);
+          setLoadingLookup(false);
+          const [statusResult, accountResult] = await Promise.allSettled([connection.getSignatureStatuses([signature], {
+            searchTransactionHistory: true
+          }), fetchAccountInfoMap(connection, keys)]);
+          result.status = statusResult.status === 'fulfilled' ? statusResult.value.value[0] : null;
+          if (accountResult.status === 'fulfilled') {
+            const addresses = uniqueKeys(keys).filter(key => {
+              const account = accountResult.value.get(key.toString());
+              return account?.owner.equals(PROGRAM_ID) && isOfferAccountData(account.data);
+            });
+            const related = await Promise.allSettled(addresses.map(key => fetchOfferAtAddress(program, key)));
+            result.offers = related.filter(item => item.status === 'fulfilled').map(item => item.value);
+            result.relatedError = related.some(item => item.status === 'rejected');
+          } else result.relatedError = true;
+          if (active) setDetails({
+            ...result
+          });
+        } else {
+          const key = new PublicKey(address);
+          const [account, activity] = await Promise.all([connection.getAccountInfo(key, 'confirmed'), connection.getSignaturesForAddress(key, {
+            limit: 25
+          }, 'confirmed')]);
+          let offer = null;
+          if (account?.owner.equals(PROGRAM_ID) && isOfferAccountData(account.data)) offer = await fetchOfferAtAddress(program, key);
+          if (active) setSearchResult({
+            type: 'address',
+            address: key,
+            account,
+            signatures: activity,
+            offer,
+            hasMore: activity.length === 25
+          });
+        }
+      } catch (error) {
+        if (active) setLookupError(error.message || 'This record could not be loaded.');
+      } finally {
+        if (active) setLoadingLookup(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [signature, address, connection, program, network, refreshKey]);
+  async function loadOlder() {
+    if (loadingMore) return;
+    const generation = pageGeneration.current;
+    const account = searchResult?.type === 'address' ? searchResult : null;
+    const cursor = account ? account.signatures.at(-1)?.signature : before;
+    if (!cursor) return;
     setLoadingMore(true);
-    setFeedError("");
     try {
-      const older = await connection.getSignaturesForAddress(PROGRAM_ID, { limit: FEED_PAGE_SIZE, before }, "confirmed");
-      setTransactions((current) => {
-        const known = new Set(current.map((item) => item.signature));
-        return [...current, ...older.filter((item) => !known.has(item.signature))];
-      });
-      setBefore(older[older.length - 1]?.signature || null);
-      setHasMore(older.length === FEED_PAGE_SIZE);
+      const older = await connection.getSignaturesForAddress(account?.address || PROGRAM_ID, {
+        limit: 25,
+        before: cursor
+      }, 'confirmed');
+      if (account) setSearchResult(current => current?.address?.equals(account.address) ? {
+        ...current,
+        signatures: [...new Map([...current.signatures, ...older].map(item => [item.signature, item])).values()],
+        hasMore: older.length === 25
+      } : current);else if (generation === pageGeneration.current) {
+        setTransactions(current => [...new Map([...current, ...older].map(item => [item.signature, item])).values()]);
+        setBefore(older.at(-1)?.signature || null);
+        setHasMore(older.length === 25);
+      }
     } catch (error) {
-      setFeedError(`Couldn't load older transactions. ${error?.message || "Try again."}`);
+      setFeedError('Could not load older transactions. ' + error.message);
     } finally {
       setLoadingMore(false);
     }
-  };
-
-  const openTransaction = useCallback(async (signature) => {
-    if (transactionRequestInFlight.current) return;
-    transactionRequestInFlight.current = true;
-    setLoadingSignature(signature);
-    setTransactionDetailError("");
-    setSearchError("");
-    setSelectedTransaction(null);
-    setQuery(signature);
-
-    try {
-      const transaction = await connection.getTransaction(signature, {
-        commitment: "confirmed",
-        maxSupportedTransactionVersion: 0,
-      });
-      if (!transaction) {
-        setTransactionDetailError("Transaction not found on devnet. Check the signature and try again.");
-        return;
-      }
-
-      const keys = transactionKeys(transaction);
-      const accountInfoMap = await fetchAccountInfoMap(connection, keys);
-      const offerAddresses = uniqueKeys(keys).filter((address) => {
-        const account = accountInfoMap.get(address.toBase58());
-        return account?.owner.equals(PROGRAM_ID) && isOfferAccountData(account.data);
-      });
-      const [relatedOffers, instructions] = await Promise.all([
-        Promise.all(offerAddresses.map((address) => fetchOfferAtAddress(readProgram, address))),
-        Promise.resolve(decodeInstructions(transaction, keys, readProgram)),
-      ]);
-      setSelectedTransaction({
-        signature,
-        transaction,
-        keys,
-        instructions,
-        offers: relatedOffers,
-        nativeChanges: nativeBalanceChanges(transaction, keys),
-        tokenChanges: tokenBalanceChanges(transaction.meta, keys),
-      });
-    } catch (error) {
-      setTransactionDetailError(`Couldn't load full transaction details. ${error?.message || String(error)}`);
-    } finally {
-      transactionRequestInFlight.current = false;
-      setLoadingSignature("");
+  }
+  function navigateLink(event) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest('a[href]');
+    if (!link || link.target === '_blank' || !onNavigate) return;
+    const url = new URL(link.href);
+    if (url.origin === location.origin && /^\/paystud-explorer(?:\/|$)/i.test(url.pathname)) {
+      event.preventDefault();
+      onNavigate(url.pathname + url.search);
     }
-  }, [connection, readProgram]);
-
-  useEffect(() => {
-    if (!signature) {
-      setSelectedTransaction(null);
-      setTransactionDetailError("");
-      return;
-    }
-    setQuery(signature);
-    openTransaction(signature);
-  }, [signature, openTransaction]);
-
-  const search = async (event) => {
+  }
+  function search(event) {
     event.preventDefault();
+    setSearchError('');
     const value = query.trim();
     if (!value) {
-      setSearchError("Enter a transaction signature, offer ID, wallet, or account address.");
+      setSearchError('Enter a transaction signature, wallet, account address, or offer ID.');
       return;
     }
-    setSearching(true);
-    setSearchError("");
-    setTransactionDetailError("");
-    setSearchResult(null);
-    setSelectedTransaction(null);
-
-    try {
-      const matchingOffers = liveOffers.filter((offer) => offer.offerId.toString() === value);
-      if (matchingOffers.length) {
-        if (signature) onCloseTransaction();
-        setSearchResult({ type: "offer-id", offers: matchingOffers });
-        return;
-      }
-      if (value.length > 50) {
-        if (value === signature) await openTransaction(value);
-        else onOpenTransaction(value);
-        return;
-      }
-
-      if (signature) onCloseTransaction();
-      let address;
-      try {
-        address = new PublicKey(value);
-      } catch {
-        setSearchError("Enter a valid Solana transaction signature, offer ID, or wallet/account address.");
-        return;
-      }
-      const [account, signatures] = await Promise.all([
-        connection.getAccountInfo(address, "confirmed"),
-        connection.getSignaturesForAddress(address, { limit: 25 }, "confirmed"),
-      ]);
-      const offer = account?.owner.equals(PROGRAM_ID) && isOfferAccountData(account.data)
-        ? await fetchOfferAtAddress(readProgram, address)
-        : null;
-      setSearchResult({ type: "address", address, account, signatures, offer });
-    } catch (error) {
-      setSearchError(`Couldn't search devnet. ${error?.message || String(error)}`);
-    } finally {
-      setSearching(false);
+    const matches = mainnet ? [] : offers.filter(offer => offer.offerId.toString() === value);
+    if (matches.length) {
+      if (signature || address) onCloseTransaction();
+      setSearchResult({
+        type: 'offer-id',
+        offers: matches
+      });
+      return;
     }
-  };
-
-  return (
-    <div className="paystud-explorer page">
-      <header className="explorer-intro">
-        <div className="explorer-title-group">
-          <span className="explorer-title-icon"><Icon name="layers" size={26} /></span>
-          <div><h1>Blockchain explorer</h1>
-            <p>Inspect PayStud transactions, participants, instructions, and balance changes.</p>
-          </div>
-        </div>
-        <span className="explorer-network-pill"><i /> Solana Devnet</span>
+    if (/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(value)) {
+      if (value === signature) setRefreshKey(key => key + 1);else if (onNavigate) onNavigate(transactionPath(value));else onOpenTransaction(value);
+      return;
+    }
+    try {
+      const key = new PublicKey(value);
+      if (key.toString() === address) setRefreshKey(key => key + 1);else if (onNavigate) onNavigate(addressPath(key.toString()));else window.location.assign(addressPath(key.toString()));
+    } catch {
+      setSearchError(/^\d+$/.test(value) ? 'No PayStud offer found for that ID.' : 'Enter a valid Solana transaction signature or account address.');
+    }
+  }
+  const successful = transactions.filter(item => !item.err).length;
+  const latestSlot = transactions[0]?.slot;
+  const openOffers = mainnet ? null : offers.filter(offer => offer.status === 'open').length;
+  const chart = Array.from({
+    length: 12
+  }, (_, index) => {
+    const end = Date.now() / 1000 - (11 - index) * 7200;
+    return transactions.filter(item => item.blockTime > end - 7200 && item.blockTime <= end).length;
+  });
+  const chartMax = Math.max(...chart, 1);
+  const accountResult = searchResult?.type === 'address' ? searchResult : null;
+  return <div className={'px-explorer' + (signature || address ? ' is-detail' : '')} onClick={navigateLink}>
+    <header className="px-hero">
+      <div className="px-hero-top">
+        <a href="/Paystud-Explorer" className="px-explorer-brand"><Icon name="layers" size={19} />PayStud Explorer</a>
+        <span className="px-network">
+          <i />
+          {network}
+        </span>
+      </div>
+      <div className="px-hero-copy">
+        <h1>Explore the PayStud<br />blockchain.</h1>
+        <p>Follow payments, books, and learning rewards on Solana.</p>
+      </div>
+      <div className="px-orbit" aria-hidden="true">
+        <div />
+        <div />
+        <span>
+          <Icon name="layers" size={65} />
+        </span>
+        <i />
+        <b />
+      </div>
+      <form className="px-search" onSubmit={search}>
+        <label htmlFor="explorer-query" className="px-sr">Search transactions, addresses, or offer IDs</label>
+        <Icon name="search" size={21} />
+        <input id="explorer-query" ref={searchInput} value={query} onChange={event => setQuery(event.target.value)} placeholder="Search transaction, wallet, account, or offer ID" spellCheck="false" autoComplete="off" />
+        <kbd>/</kbd>
+        <button type="submit">Search<Icon name="arrow" size={17} /></button>
+      </form>
+    </header>
+    {searchError && <div className="px-alert" role="alert">
+      {searchError}
+    </div>}
+    {(signature || address) && <div className="px-breadcrumb">
+      <a href="/Paystud-Explorer"><Icon name="back" size={15} />Explorer</a>
+      <Icon name="chevron" size={12} />
+      <span>
+        {signature ? 'Transaction' : 'Account details'}
+      </span>
+      <button type="button" className="px-icon-button" onClick={() => setRefreshKey(key => key + 1)} disabled={loadingLookup} aria-label="Refresh record">
+        <Icon name="refresh" size={16} />
+      </button>
+    </div>}
+    {loadingLookup && <div className="px-card px-loading" role="status"><span className="px-spinner" />Loading blockchain record…</div>}
+    {lookupError && <div className="px-card">
+      <Empty title="Record unavailable">
+        {lookupError}
+      </Empty>
+      <div className="px-centered">
+        <button type="button" className="px-secondary" onClick={() => setRefreshKey(key => key + 1)}><Icon name="refresh" size={16} />Try again</button>
+      </div>
+    </div>}
+    {details && <ExplorerTransaction key={details.signature} details={details} profiles={chain.profiles || {}} />}
+    {searchResult?.type === 'offer-id' && <section className="px-card">
+      <header className="px-card-head">
+        <h2>Matching offers</h2>
+        <span className="px-count">
+          {searchResult.offers.length}
+        </span>
       </header>
-
-      <section className="surface explorer-search">
-        <form onSubmit={search}>
-          <label className="field-label" htmlFor="explorer-query">Search by transaction signature, offer ID, wallet, or account address</label>
-          <div className="explorer-search-row">
-            <input id="explorer-query" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Paste a signature or address" spellCheck="false" />
-            <button className="btn btn-primary" type="submit" disabled={searching || !query.trim()}>
-              <Icon name="search" size={16} />{searching ? "Searching…" : "Search"}
-            </button>
+      <div className="px-related">
+        {searchResult.offers.map(offer => <article key={offer.address.toString()}>
+          <div>
+            <h3>
+              {offer.topic.replace(/^BookLoop:/, '')}
+            </h3>
+            <Address value={offer.address} />
           </div>
-          <p className="explorer-search-hint">Search a transaction signature for decoded activity, or an address to view its account and recent transactions.</p>
-        </form>
-        {searchError && <p className="lookup-error" role="alert">{searchError}</p>}
-      </section>
-
-      {transactionDetailError && <p className="lookup-error" role="alert">{transactionDetailError}</p>}
-      {loadingSignature && <p className="muted" role="status">Loading full transaction details…</p>}
-      {selectedTransaction && <TransactionDetails details={selectedTransaction} profiles={profiles} onClose={onCloseTransaction} />}
-
-      {searchResult?.type === "offer-id" && (
-        <section className="explorer-results">
-          <div className="explorer-section-heading"><div><p className="eyebrow">SEARCH RESULTS</p><h2>Offer ID</h2></div><span className="explorer-count">{searchResult.offers.length} result{searchResult.offers.length === 1 ? "" : "s"}</span></div>
-          <div className="surface explorer-result-list">
-            {searchResult.offers.map((offer) => (
-              <button className="explorer-tx-row explorer-offer-row" key={offer.address.toBase58()} type="button" onClick={() => setQuery(offer.address.toBase58())}>
-                <span className="explorer-status">{offer.status}</span>
-                <span className="explorer-tx-main"><strong>{offer.topic}</strong><small>Offer account · {short(offer.address)}</small></span>
-                <span className="explorer-row-meta">{fromUnits(offer.price)} {TOKEN_SYMBOL}</span>
-                <span className="explorer-row-arrow" aria-hidden="true">→</span>
-              </button>
-            ))}
+          <strong>
+            {fromUnits(offer.price)}
+            {TOKEN_SYMBOL}
+          </strong>
+        </article>)}
+      </div>
+    </section>}
+    {accountResult && <section className="px-account-view">
+      <header className="px-detail-heading">
+        <div>
+          <div className="px-overline">
+            {accountResult.offer?.topic.startsWith('BookLoop:') ? 'BOOK LOOP' : accountResult.account?.executable ? 'PROGRAM' : 'ACCOUNT'}
           </div>
-        </section>
-      )}
-
-      {searchResult?.type === "address" && (
-        <section className="explorer-results">
-          <div className="explorer-section-heading"><div><p className="eyebrow">ADDRESS LOOKUP</p><h2>Account details</h2></div><a className="btn btn-sm" href={addrUrl(searchResult.address.toBase58())} target="_blank" rel="noreferrer">Open in Solana Explorer ↗</a></div>
-          <div className="surface explorer-panel">
-            <p className="explorer-address-value">{searchResult.address.toBase58()}</p>
-            {searchResult.account ? (
-              <div className="explorer-summary-grid">
-                <article className="surface explorer-summary-item"><span>Owner program</span><strong className="sig">{short(searchResult.account.owner)}</strong></article>
-                <article className="surface explorer-summary-item"><span>Balance</span><strong>{(searchResult.account.lamports / 1_000_000_000).toFixed(6)} SOL</strong></article>
-                <article className="surface explorer-summary-item"><span>Data size</span><strong>{searchResult.account.data.length.toLocaleString()} bytes</strong></article>
-                <article className="surface explorer-summary-item"><span>Executable</span><strong>{searchResult.account.executable ? "Yes" : "No"}</strong></article>
-              </div>
-            ) : <p className="muted">No account data is currently stored at this address.</p>}
-            {searchResult.offer && (
-              <div className="explorer-related-offer">
-                <span className={`explorer-status is-${searchResult.offer.status}`}>{searchResult.offer.status}</span>
-                <strong>{searchResult.offer.topic}</strong>
-                <span>{fromUnits(searchResult.offer.price)} {TOKEN_SYMBOL} · Offer ID {searchResult.offer.offerId.toString()}</span>
-              </div>
-            )}
-          </div>
-          <div className="explorer-section-heading"><div><p className="eyebrow">ADDRESS ACTIVITY</p><h2>Recent transactions</h2></div><span className="explorer-count">{searchResult.signatures.length}</span></div>
-          {searchResult.signatures.length ? (
-            <div className="surface explorer-result-list">
-              {searchResult.signatures.map((transaction) => (
-                <button className="explorer-tx-row" key={transaction.signature} type="button" onClick={() => onOpenTransaction(transaction.signature)} disabled={!!loadingSignature}>
-                  <span className={`explorer-status${transaction.err ? " is-failed" : ""}`}>{transaction.err ? "Failed" : "Confirmed"}</span>
-                  <span className="explorer-tx-main"><strong>{short(transaction.signature)}</strong><small>Slot {transaction.slot.toLocaleString()}</small></span>
-                  <span className="explorer-row-meta">{formatTime(transaction.blockTime, transaction.slot)}</span>
-                  <span className="explorer-row-arrow" aria-hidden="true">{loadingSignature === transaction.signature ? "…" : "→"}</span>
-                </button>
-              ))}
-            </div>
-          ) : <p className="muted">No recent transactions found for this address.</p>}
-        </section>
-      )}
-
-      {!signature && <section className="explorer-feed">
-        <div className="explorer-section-heading">
-          <div><p className="eyebrow">LIVE ON-CHAIN</p><h2>PayStud program transactions</h2></div>
-          <span className="explorer-network-pill"><i /> Live · refreshes every 15 seconds</span>
+          <h2>
+            {accountResult.offer ? accountResult.offer.topic.replace(/^BookLoop:/, '') : 'Account details'}
+          </h2>
+          <p>Current state and recent on-chain activity</p>
         </div>
-        {feedError && <p className="coral" role="alert">{feedError}</p>}
-        {loadingFeed && <p className="muted" role="status">Loading transactions from Solana devnet…</p>}
-        {!loadingFeed && !feedError && transactions.length === 0 && <p className="muted">No program transactions have been recorded yet.</p>}
-        {transactions.length > 0 && (
-          <div className="surface explorer-result-list explorer-feed-list">
-            {transactions.map((transaction) => (
-              <button className="explorer-tx-row" key={transaction.signature} type="button" onClick={() => onOpenTransaction(transaction.signature)} disabled={!!loadingSignature}>
-                <span className={`explorer-status${transaction.err ? " is-failed" : ""}`}>{transaction.err ? "Failed" : "Confirmed"}</span>
-                <span className="explorer-tx-main"><strong>{short(transaction.signature)}</strong><small>PayStud program · Slot {transaction.slot.toLocaleString()}</small></span>
-                <span className="explorer-row-meta">{formatTime(transaction.blockTime, transaction.slot)}</span>
-                <span className="explorer-row-arrow" aria-hidden="true">{loadingSignature === transaction.signature ? "…" : "→"}</span>
-              </button>
-            ))}
+        <CopyButton value={accountResult.address} label="Copy address" />
+      </header>
+      <div className="px-signature">
+        <Icon name="wallet" size={20} />
+        <code>
+          {accountResult.address.toString()}
+        </code>
+        <CopyButton value={window.location.href} compact label="Copy account link" />
+      </div>
+      <section className="px-card">
+        <dl className="px-facts">
+          <div>
+            <dt>SOL balance</dt>
+            <dd className="px-account-balance">
+              {sol(accountResult.account?.lamports)}
+              <small>SOL</small>
+            </dd>
           </div>
-        )}
-        {hasMore && (
-          <button className="bc-load-more" type="button" disabled={loadingMore} onClick={loadOlder}>
-            {loadingMore ? "Loading…" : "Load older transactions"}
-          </button>
-        )}
-      </section>}
-    </div>
-  );
+          <div>
+            <dt>Owner program</dt>
+            <dd>
+              {accountResult.account ? <Address value={accountResult.account.owner} full /> : 'No account data currently stored'}
+            </dd>
+          </div>
+          <div>
+            <dt>Data size</dt>
+            <dd>{accountResult.account?.data.length.toLocaleString() || 0} bytes</dd>
+          </div>
+          <div>
+            <dt>Executable</dt>
+            <dd>
+              {accountResult.account?.executable ? 'Yes' : 'No'}
+            </dd>
+          </div>
+          {accountResult.offer && <>
+            <div>
+              <dt>Current offer state</dt>
+              <dd>
+                <span className="px-count">
+                  {accountResult.offer.status}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Contribution / price</dt>
+              <dd>
+                {fromUnits(accountResult.offer.price)}
+                {TOKEN_SYMBOL}
+              </dd>
+            </div>
+            <div>
+              <dt>Giver / tutor</dt>
+              <dd>
+                <Address value={accountResult.offer.tutor} full />
+              </dd>
+            </div>
+            <div>
+              <dt>Offer ID</dt>
+              <dd className="px-mono">
+                {accountResult.offer.offerId.toString()}
+              </dd>
+            </div>
+          </>}
+        </dl>
+      </section>
+      <ActivityTable transactions={accountResult.signatures} title="Account transactions" error={feedError} />
+      {accountResult.hasMore && <div className="px-centered">
+        <button className="px-secondary" type="button" onClick={loadOlder} disabled={loadingMore}>
+          {loadingMore ? 'Loading…' : 'Load older transactions'}
+          <Icon name="chevron" size={15} />
+        </button>
+      </div>}
+    </section>}
+    {!signature && !address && <>
+      <div className="px-stats">
+        {[['Transactions loaded', loadingFeed ? '—' : transactions.length.toLocaleString(), 'partner', 'PayStud program activity'], ['Successful', loadingFeed ? '—' : successful.toLocaleString(), 'shield', transactions.length ? (successful / transactions.length * 100).toFixed(1) + '% of loaded transactions' : 'Confirmed executions'], ['Latest block / slot', latestSlot?.toLocaleString() || '—', 'layers', 'From the latest loaded transaction'], ['Open offers', openOffers === null ? '—' : openOffers.toLocaleString(), 'book', 'Tutoring and Book Loop']].map(([label, value, icon, caption]) => <article className="px-stat" key={label}>
+          <span>
+            <Icon name={icon} size={17} />
+            {label}
+          </span>
+          <strong>
+            {value}
+          </strong>
+          <small>
+            {caption}
+          </small>
+        </article>)}
+      </div>
+      <div className="px-dashboard">
+        <div>
+          <div className="px-section-title">
+            <div>
+              <span className="px-live-dot" />
+              <h2>On-chain activity</h2>
+            </div>
+            <span className="px-muted">
+              {updated ? 'Updated ' + updated.toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit'
+              }) : 'Connecting to Solana'}
+            </span>
+          </div>
+          <ActivityTable transactions={transactions} loading={loadingFeed} error={feedError} filter={filter} onFilter={setFilter} onRetry={() => refreshFeed.current()} />
+          {hasMore && <div className="px-centered">
+            <button type="button" className="px-secondary" onClick={loadOlder} disabled={loadingMore}>
+              {loadingMore ? 'Loading…' : 'Load older transactions'}
+              <Icon name="chevron" size={15} />
+            </button>
+          </div>}
+        </div>
+        <aside className="px-sidebar">
+          <section className="px-card">
+            <header className="px-card-head">
+              <div>
+                <h3>Activity pulse</h3>
+                <p>Loaded transactions · past 24 hours</p>
+              </div>
+              <Icon name="bolt" size={18} />
+            </header>
+            <div className="px-chart" aria-label="Loaded transactions grouped into two-hour periods">
+              {chart.map((count, index) => <div key={index} tabIndex={0} aria-label={String(24 - index * 2) + ' to ' + String(22 - index * 2) + ' hours ago, ' + count + ' transactions'} title={count + ' transactions'}>
+                <i style={{
+                  height: Math.max(count ? 8 : 2, count / chartMax * 100) + '%'
+                }} />
+              </div>)}
+            </div>
+            <div className="px-chart-labels">
+              <span>24h ago</span>
+              <span>Now</span>
+            </div>
+          </section>
+          <section className="px-card">
+            <header className="px-card-head">
+              <h3>Network details</h3>
+              <span className="px-live-dot" />
+            </header>
+            <dl className="px-network-facts">
+              <div>
+                <dt>Network</dt>
+                <dd>
+                  {network}
+                </dd>
+              </div>
+              <div>
+                <dt>Program</dt>
+                <dd>
+                  <Address value={PROGRAM_ID} />
+                </dd>
+              </div>
+              <div>
+                <dt>Payment token</dt>
+                <dd>
+                  <Address value={PAYMENT_MINT}>
+                    {TOKEN_SYMBOL}
+                  </Address>
+                </dd>
+              </div>
+              <div>
+                <dt>Auto refresh</dt>
+                <dd>Every 15 seconds</dd>
+              </div>
+            </dl>
+          </section>
+          <section className="px-wallet-card">
+            <span className="px-wallet-icon">
+              <Icon name="wallet" size={22} />
+            </span>
+            <h3>Your on-chain trail</h3>
+            <p>
+              {chain.publicKey ? 'View the transactions associated with your connected wallet.' : 'Search any wallet address to inspect its balance and transaction history.'}
+            </p>
+            {chain.publicKey ? <a href={addressPath(chain.publicKey.toString())}>View my wallet<Icon name="arrowUpRight" size={16} /></a> : <button type="button" onClick={() => searchInput.current?.focus()}>Search a wallet<Icon name="arrow" size={16} /></button>}
+          </section>
+        </aside>
+      </div>
+    </>}
+    <footer className="px-footer">
+      <span><Icon name="shield" size={15} />Data sourced directly from Solana</span>
+      <span>
+        {network}
+        {!mainnet && ' · Test network'}
+      </span>
+    </footer>
+  </div>;
 }
