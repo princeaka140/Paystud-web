@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
-import { Keypair, MessageV0, SystemProgram, Transaction } from '@solana/web3.js';
+import { Keypair, MessageV0, SystemProgram, Transaction, TransactionInstruction, PublicKey } from '@solana/web3.js';
 import bs58 from 'bs58';
 
 const bundle = await build({
@@ -12,7 +12,7 @@ const bundle = await build({
 });
 const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(createRequire(import.meta.url), loaded, loaded.exports);
-const { transactionKeys, decodeInstructions, tokenBalanceChanges, nativeBalanceChanges, formatTokenAmount, getProgram, txUrl, addrUrl, PROGRAM_ID, instructionTitle } = loaded.exports;
+const { transactionInstructions, transactionKeys, decodeInstructions, tokenBalanceChanges, nativeBalanceChanges, formatTokenAmount, getProgram, txUrl, addrUrl, PROGRAM_ID, instructionTitle } = loaded.exports;
 const { BN } = createRequire(import.meta.url)('@coral-xyz/anchor');
 
 test('all explorer URL helpers route transactions and accounts to PayStud', () => {
@@ -74,4 +74,46 @@ test('balance changes retain token precision, closed accounts, fees, and rent de
   assert.equal(formatTokenAmount(1234567890123456789n, 9), '+1234567890.123456789');
   const native = nativeBalanceChanges({ transaction: { message: { isAccountSigner: () => true } }, meta: { preBalances: [1000000000], postBalances: [999999999] } }, [owner]);
   assert.equal(native[0].amount, '-0.000000001 SOL');
+});
+
+test('signed PayStud memo payloads decode as readable content and reject an unsigned actor', () => {
+  const signer = Keypair.generate().publicKey;
+  const other = Keypair.generate().publicKey;
+  const record = { v: 1, op: 'inline', id: 'a'.repeat(64), actor: signer.toBase58(), kind: 'bounty', value: { title: 'Physics challenge', description: 'Build a demo.' } };
+  const transaction = new Transaction({ feePayer: signer, recentBlockhash: other.toBase58() });
+  const instruction = new TransactionInstruction({ programId: new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'), keys: [{ pubkey: signer, isSigner: true, isWritable: false }], data: Buffer.from('paystud:json:1:' + JSON.stringify(record)) });
+  transaction.add(instruction);
+  const decode = () => { const value = { transaction: { message: transaction.compileMessage() } }; return decodeInstructions(value, transactionKeys(value), {})[0]; };
+  assert.equal(decode().chainRecord.value.title, 'Physics challenge');
+  instruction.data = Buffer.from('paystud:json:1:' + JSON.stringify({ ...record, actor: other.toBase58() }));
+  assert.equal(decode().chainRecord, null);
+  instruction.data = Buffer.from('Ordinary student message');
+  assert.equal(decode().memoText, 'Ordinary student message');
+});
+
+
+test('transaction details retain PayStud arguments and nested calls in execution order', () => {
+  const program = getProgram({});
+  const payer = Keypair.generate().publicKey;
+  const transaction = new Transaction({ feePayer: payer, recentBlockhash: Keypair.generate().publicKey.toString() });
+  transaction.add(
+    new TransactionInstruction({ programId: PROGRAM_ID, keys: [{ pubkey: payer, isSigner: true, isWritable: true }],
+      data: program.coder.instruction.encode('createOffer', { offerId: new BN(12), topic: 'Mathematics', price: new BN(50000), scheduledAt: new BN(1800000000) }) }),
+    SystemProgram.transfer({ fromPubkey: payer, toPubkey: Keypair.generate().publicKey, lamports: 10 }),
+  );
+  const message = transaction.compileMessage();
+  const details = { transaction: { transaction: { message }, meta: { innerInstructions: [{ index: 0, instructions: [{ ...message.instructions[0], data: bs58.encode(program.coder.instruction.encode('markDelivered', {})) }] }] } }, program };
+  details.keys = transactionKeys(details.transaction);
+  details.instructions = decodeInstructions(details.transaction, details.keys, program);
+  const instructions = transactionInstructions(details);
+  assert.deepEqual(instructions.map(item => [item.index, item.parent]), [[0, undefined], [0, 0], [1, undefined]]);
+  assert.equal(instructions[0].name, 'Create Offer');
+  assert.ok(instructions[0].args.some(argument => argument.name === 'topic' && argument.data === 'Mathematics'));
+  assert.equal(instructions[1].name, 'Mark Delivered');
+  assert.deepEqual(instructions[1].args, []);
+  assert.equal(instructions[1].accounts[0].pubkey.toString(), payer.toString());
+  assert.equal(instructions[2].isPayStud, false);
+  assert.ok(instructions[2].rawData);
+  details.transaction.meta = null;
+  assert.equal(transactionInstructions(details).length, 2);
 });

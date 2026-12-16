@@ -1,8 +1,9 @@
+import SessionReview from "../SessionReview.jsx";
 import { useEffect, useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import { useChain, nowSec } from "../ChainContext.jsx";
 import TxNotice from "../TxNotice.jsx";
-import { bookSession, confirmComplete, refund, leaveRating, fetchTutorDetails } from "../solana/program.js";
+import { bookSession, confirmComplete, refund, fetchTutorDetails } from "../solana/program.js";
 import Icon from "../icons.jsx";
 import { NO_SHOW_WINDOW, TOKEN_SYMBOL, fromUnits, short } from "../solana/config.js";
 import { SessionChatButton } from "../SessionChatButton.jsx";
@@ -302,22 +303,7 @@ export default function Learn({ setTab, onOpenChat }) {
                     </div>
                   )}
 
-                  {o.status === "completed" && !o.rated && (
-                    <div className="offer-actions">
-                      <p className="rate-prompt">How was {profiles[o.tutor.toBase58()]?.name || "your tutor"}?</p>
-                      <div className="rate-row">
-                        {[1, 2, 3, 4, 5].map((n) => (
-                          <button key={n} className={`btn btn-sm${rate[o.address.toBase58()] === n ? " btn-primary" : ""}`}
-                            onClick={() => setRate({ ...rate, [o.address.toBase58()]: n })}>{n}★</button>
-                        ))}
-                      </div>
-                      <button className="btn btn-primary btn-block" disabled={busy || !rate[o.address.toBase58()]}
-                        onClick={() => act("Rating saved on-chain", "", (p) => leaveRating(p, o, rate[o.address.toBase58()]))}>
-                        Submit rating
-                      </button>
-                    </div>
-                  )}
-                  {o.status === "completed" && o.rated && <p className="mint">Completed and rated. Thank you!</p>}
+                  <SessionReview offer={o} allowCompletion={false} />
                   {o.status === "refunded" && <p className="muted">Refunded.</p>}
                   {["booked", "delivered", "completed"].includes(o.status) && (
                     <SessionChatButton offerAddress={o.address.toBase58()} label="Message tutor" onOpenChat={onOpenChat} />

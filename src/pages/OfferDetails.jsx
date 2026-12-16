@@ -1,3 +1,5 @@
+import ServiceDescription from "../ServiceDescription.jsx";
+import SessionReview from "../SessionReview.jsx";
 import Icon from "../icons.jsx";
 import { PAYMENT_MINT, TOKEN_SYMBOL, fromUnits, short } from "../solana/config.js";
 
@@ -38,6 +40,8 @@ export default function OfferDetails({ offer, profiles, publicKey, busy, book, s
           </div>
         </div>
 
+        <ServiceDescription offer={offer} />
+        <SessionReview key={offer.address.toBase58()} offer={offer} />
         <dl className="offer-detail-meta">
           <div><dt>Topic</dt><dd>{offer.topic}</dd></div>
           <div><dt>Price</dt><dd>{fromUnits(offer.price)} {TOKEN_SYMBOL}</dd></div>

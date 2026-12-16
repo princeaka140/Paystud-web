@@ -6,6 +6,7 @@ import "./index.css";
 import "./site.css";
 import "./workspace.css";
 import "./messaging.css";
+import "./academicBounties.css";
 createRoot(document.getElementById("root")).render(
   <WalletProviders>
     <App />

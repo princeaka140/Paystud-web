@@ -1,5 +1,8 @@
 {
   "functions": {
+    "api/bounty-escrow.js": {
+      "maxDuration": 300
+    },
     "api/study-ai.js": {
       "maxDuration": 300
     }

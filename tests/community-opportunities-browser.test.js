@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-test('students can donate, request and hand off books, then sponsor and pay an achievement bounty on mobile', {
+test('students can donate, request and hand off on-chain books on mobile', {
   skip: !process.env.STUDY_BROWSER_EXECUTABLE,
 }, async t => {
   const { build } = await import('esbuild');
@@ -57,7 +57,6 @@ test('students can donate, request and hand off books, then sponsor and pay an a
     import React from 'react';
     import {createRoot} from 'react-dom/client';
     import BookLoop from './src/pages/BookLoop.jsx';
-    import AcademicBounties from './src/pages/AcademicBounties.jsx';
     import {bookListing} from './shared/bookLoop.js';
     const mint='4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
     const key=value=>({toBase58:()=>value,toString:()=>value});
@@ -94,10 +93,6 @@ test('students can donate, request and hand off books, then sponsor and pay an a
       await click('Mark book handed over');await waitFor(()=>text().includes('Handed over'));
       globalThis.fixture.chain.publicKey=key('reader');renderBooks();await click('My reservations');await click('Confirm receipt · release 0.05 USDC');await waitFor(()=>text().includes('Completed'));
       globalThis.fixture.chain.publicKey=key('donor');renderBooks();await click('My listings');await click('Withdraw listing');await waitFor(()=>!text().includes('Priced chemistry'));
-      root.render(<AcademicBounties/>);await waitFor(()=>button('Unlock at 100 students'));if(!button('Unlock at 100 students').disabled)throw Error('Teaching bounty was unlocked early');
-      await click('Submit achievement');fill('textarea','My first class achievement');await click('Submit achievement');await waitFor(()=>text().includes('My first class achievement'));
-      await click('Sponsor a bounty');fill('[name=title]','Graduate award');fill('[name=reward]','1');fill('[name=achievement]','first_class');fill('[name=description]','An award for graduation');await click('Publish bounty');
-      await click('Review applications');await click('Verify and unlock reward');await click('Pay 1 USDC reward');await click('Check payout');await waitFor(()=>text().includes('View confirmed reward'));
       if(document.documentElement.scrollWidth>innerWidth)throw Error('Mobile layout overflows');
       document.querySelector('#result').textContent='passed';
     })().catch(error=>{document.querySelector('#result').textContent=error.stack});

@@ -1,11 +1,16 @@
+import { useState } from "react";
+import { updateTutorName } from "../solana/tutorMetadata.js";
+import TxNotice from "../TxNotice.jsx";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useChain } from "../ChainContext.jsx";
 import { TOKEN_SYMBOL, addrUrl, paystudTxPath, short } from "../solana/config.js";
 import Icon from "../icons.jsx";
 
 export default function Wallet() {
-  const { publicKey, solBal, tokenBal, escrow, hist, refresh, loading } = useChain();
+  const { publicKey, solBal, tokenBal, escrow, hist, refresh, loading, myProfile, act, busy } = useChain();
   const { disconnect } = useWallet();
+  const [tutorName, setTutorName] = useState("");
+  const [nameError, setNameError] = useState("");
   return (
     <div className="page">
       <header className="page-head">
@@ -40,6 +45,22 @@ export default function Wallet() {
         </article>
       </section>
 
+      <TxNotice />
+      {myProfile && <section className="surface">
+        <div className="surface-head"><h2>Tutor name</h2></div>
+        <form className="surface-pad form-stack" onSubmit={async event => {
+          event.preventDefault();
+          if (!tutorName.trim() || new TextEncoder().encode(tutorName.trim()).length > 32) return setNameError('Enter a name within 32 UTF-8 bytes.');
+          setNameError('');
+          const signature = await act('Tutor name updated on-chain', '', program => updateTutorName(program, tutorName));
+          if (signature) setTutorName('');
+        }}>
+          <p className="muted">Current name · {myProfile.name}</p>
+          <label className="field">New tutor name<input value={tutorName} maxLength={32} onChange={event => setTutorName(event.target.value)} placeholder="Your tutor display name" /></label>
+          {nameError && <p className="coral" role="alert">{nameError}</p>}
+          <button className="btn btn-primary" type="submit" disabled={busy || !tutorName.trim() || tutorName.trim() === myProfile.name}>Save name on-chain</button>
+        </form>
+      </section>}
       <section className="surface">
         <div className="surface-head"><h2>Connected wallet</h2><span className="badge badge-amber">Devnet</span></div>
         <div className="surface-pad">

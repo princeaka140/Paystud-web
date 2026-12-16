@@ -1,3 +1,5 @@
+import bs58 from 'bs58';
+import { decodeChainRecord } from './chainDocuments.js';
 import { PROGRAM_ID, short } from "./config.js";
 
 
@@ -63,8 +65,17 @@ function decodeInstructions(transaction, keys, program) {
       }
     }
 
+    let memoText = '';
+    const memoPrograms = ['MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', 'Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo'];
+    if (memoPrograms.includes(programId?.toBase58())) {
+      try { memoText = Buffer.from(typeof instruction.data === 'string' ? bs58.decode(instruction.data) : instruction.data).toString('utf8'); }
+      catch { decodeError = 'The memo could not be decoded.'; }
+    }
+    const signers = keys.filter((_, keyIndex) => message.isAccountSigner(keyIndex)).map(key => key.toBase58());
     return {
       index,
+      memoText,
+      chainRecord: decodeChainRecord(memoText, signers),
       programId,
       name: decoded ? instructionTitle(decoded.name) : programId?.equals(PROGRAM_ID) ? "Unrecognized PayStud instruction" : short(programId || "Unknown"),
       args: formatted?.args || [],
@@ -74,6 +85,25 @@ function decodeInstructions(transaction, keys, program) {
       isPayStud: !!programId?.equals(PROGRAM_ID),
     };
   });
+}
+
+function transactionInstructions(details) {
+  const message = details.transaction.transaction.message;
+  const inner = (details.transaction.meta?.innerInstructions || []).flatMap(group =>
+    decodeInstructions({
+      transaction: {
+        message: {
+          instructions: group.instructions,
+          isAccountSigner: index => message.isAccountSigner(index),
+          isAccountWritable: index => message.isAccountWritable(index),
+        },
+      },
+    }, details.keys, details.program).map(instruction => ({ ...instruction, parent: group.index }))
+  );
+  return details.instructions.flatMap(instruction => [
+    instruction,
+    ...inner.filter(item => item.parent === instruction.index),
+  ]);
 }
 
 function formatTokenAmount(amount, decimals) {
@@ -128,4 +158,4 @@ function nativeBalanceChanges(transaction, keys) {
 }
 
 
-export { formatTime, instructionTitle, transactionKeys, uniqueKeys, fetchAccountInfoMap, decodeInstructions, formatTokenAmount, tokenBalanceChanges, nativeBalanceChanges };
+export { transactionInstructions, formatTime, instructionTitle, transactionKeys, uniqueKeys, fetchAccountInfoMap, decodeInstructions, formatTokenAmount, tokenBalanceChanges, nativeBalanceChanges };

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { PAYMENT_MINT, TOKEN_SYMBOL, fromUnits } from '../solana/config.js';
-import { decodeInstructions, formatTime, instructionTitle } from '../solana/explorerData.js';
+import { transactionInstructions, formatTime, instructionTitle } from '../solana/explorerData.js';
 import { Address, CopyButton, Empty, Status, programName, sol } from './ExplorerUi.jsx';
 import Icon from '../icons.jsx';
+import ExplorerContent from './ExplorerContent.jsx';
 export default function ExplorerTransaction({
   details,
   profiles
@@ -21,21 +22,7 @@ export default function ExplorerTransaction({
   const meta = transaction.meta;
   const message = transaction.transaction.message;
   const signers = keys.filter((_, index) => message.isAccountSigner(index));
-  const inner = (meta?.innerInstructions || []).flatMap(group => decodeInstructions({
-    ...transaction,
-    transaction: {
-      ...transaction.transaction,
-      message: {
-        instructions: group.instructions,
-        isAccountSigner: index => message.isAccountSigner(index),
-        isAccountWritable: index => message.isAccountWritable(index)
-      }
-    }
-  }, keys, details.program).map(instruction => ({
-    ...instruction,
-    parent: group.index
-  })));
-  const allInstructions = instructions.flatMap(instruction => [instruction, ...inner.filter(item => item.parent === instruction.index)]);
+  const allInstructions = transactionInstructions(details);
   function download() {
     const blob = new Blob([JSON.stringify({
       network: details.network,
@@ -52,7 +39,7 @@ export default function ExplorerTransaction({
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const tabs = [['overview', 'Overview'], ['instructions', 'Instructions', allInstructions.length], ['accounts', 'Accounts', keys.length], ['balances', 'Balance changes', nativeChanges.length + tokenChanges.length], ['logs', 'Program logs']];
+  const tabs = [['overview', 'Overview'], ['content', 'Content'], ['instructions', 'Instructions', allInstructions.length], ['accounts', 'Accounts', keys.length], ['balances', 'Balance changes', nativeChanges.length + tokenChanges.length], ['logs', 'Program logs']];
   return <section className="px-detail" aria-label="Transaction details">
     <header className="px-detail-heading">
       <div>
@@ -63,6 +50,7 @@ export default function ExplorerTransaction({
         </p>
       </div>
       <div className="px-actions">
+        <a className="px-secondary" href={'https://explorer.solana.com/tx/' + encodeURIComponent(signature) + (details.network === 'Solana Mainnet' ? '' : '?cluster=devnet')} target="_blank" rel="noreferrer">View on Solana <Icon name="external" size={15} /></a>
         <CopyButton value={window.location.href} label="Copy link" />
         <button type="button" className="px-secondary" onClick={download}><Icon name="save" size={15} />Export JSON</button>
       </div>
@@ -99,6 +87,7 @@ export default function ExplorerTransaction({
         {JSON.stringify(meta.err, null, 2)}
       </pre>
     </div>}
+    {['overview', 'content'].includes(section) && <ExplorerContent details={details} instructions={allInstructions} />}
     {section === 'overview' && <div className="px-detail-columns">
       <section className="px-card">
         <header className="px-card-head">
@@ -133,7 +122,7 @@ export default function ExplorerTransaction({
           </div>
           <div>
             <dt>Instruction count</dt>
-            <dd>{instructions.length} outer · {inner.length} inner</dd>
+            <dd>{instructions.length} outer · {allInstructions.length - instructions.length} inner</dd>
           </div>
           <div>
             <dt>Recent blockhash</dt>
@@ -241,6 +230,7 @@ export default function ExplorerTransaction({
                 </dd>
               </div>)}
             </dl>}
+            {instruction.memoText && <div className="px-memo-text"><h4>Memo content</h4><pre>{instruction.memoText}</pre></div>}
             <h4>Accounts</h4>
             {instruction.accounts.map((account, accountIndex) => <div className="px-instruction-account" key={accountIndex}>
               <span>

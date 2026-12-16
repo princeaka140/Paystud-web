@@ -10,6 +10,12 @@ export default defineConfig(({ mode }) => {
         await handleConversations(req, res, env);
       } catch (error) { next(error); }
     });
+    server.middlewares.use("/api/bounty-escrow", async (req, res, next) => {
+      try {
+        const { handleBountyEscrow } = await import("./api/bounty-escrow.js");
+        await handleBountyEscrow(req, res, env);
+      } catch (error) { next(error); }
+    });
     server.middlewares.use("/api/academic-bounties", async (req, res, next) => {
       try {
         const { handleAcademicBounties } = await import("./api/academic-bounties.js");

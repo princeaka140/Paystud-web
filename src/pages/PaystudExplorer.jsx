@@ -144,6 +144,7 @@ export default function PaystudExplorer({
             nativeChanges: nativeBalanceChanges(transaction, keys),
             tokenChanges: tokenBalanceChanges(transaction.meta, keys),
             program,
+            connection,
             network
           };
           if (!active) return;

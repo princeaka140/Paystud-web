@@ -97,6 +97,9 @@ test('private inbox handles requests, chat navigation, failed sends, multiline m
   `;
   const authMock = 'export function useMessagingAuth(){return globalThis.fixture.auth}';
   const mocks = {
+    '../TxNotice.jsx': 'export default function TxNotice(){return null}',
+    '../SessionReview.jsx': 'export default function SessionReview(){return null}',
+    '../solana/tutorMetadata.js': 'export async function updateTutorName(){return "name-receipt"}',
     '../ChainContext.jsx': 'export function useChain(){return globalThis.fixture.chain}',
     '../useMessagingAuth.js': authMock,
     './useMessagingAuth.js': authMock,
@@ -105,10 +108,10 @@ test('private inbox handles requests, chat navigation, failed sends, multiline m
     '@solana/wallet-adapter-react': 'export function useWallet(){return {disconnect:()=>{}}}',
     '../solana/config.js': 'export const TOKEN_SYMBOL="USDC", PAYMENT_MINT={};export const short=value=>String(value).slice(0,4)+"…"+String(value).slice(-4);export const addrUrl=value=>"/Paystud-Explorer/address/"+value;export const paystudTxPath=value=>"/Paystud-Explorer/"+value;',
     './solana/config.js': 'export const short=value=>String(value).slice(0,4)+"…"+String(value).slice(-4);',
-    '../supabaseClient.js': 'export const supabaseConfigured=true;',
+    '../supabaseClient.js': 'export const supabaseConfigured=true;export const supabase={from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{kind:"study_partner"}})})})})};',
     './supabaseClient.js': `export const supabaseConfigured=true;
       export const supabase={from:()=>{
-        const query={select:()=>query,eq:()=>query,order:()=>query,limit:async()=>({data:globalThis.fixture.messages.slice().reverse()}),
+        const query={select:()=>query,eq:()=>query,order:()=>query,maybeSingle:async()=>({data:{kind:'study_partner'}}),limit:async()=>({data:globalThis.fixture.messages.slice().reverse()}),
           insert:row=>({select:()=>({single:async()=>{if(globalThis.fixture.failSend)return {error:{message:'Send failed'}};const sent={...row,id:'sent-'+globalThis.fixture.messages.length,sender_id:'me',created_at:'2026-12-15T09:30:00Z'};globalThis.fixture.messages.push(sent);return {data:sent}}})})};return query;
       },channel:()=>{const channel={on:(event,filter,handler)=>{globalThis.fixture.liveUpdate=handler;return channel},subscribe:()=>channel};return channel},removeChannel:()=>{}};`,
   };

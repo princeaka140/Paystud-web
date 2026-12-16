@@ -14,7 +14,7 @@ const STATUS_TONE = { booked: "blue", delivered: "amber", completed: "green", re
 export default function Teach({ onOpenChat }) {
   const { publicKey, myProfile, offers, act, busy } = useChain();
   const [name, setName] = useState("");
-  const [form, setForm] = useState({ topic: "", price: 5, when: localInput(Date.now() + 2 * 3600 * 1000) });
+  const [form, setForm] = useState({ topic: "", description: "", price: 5, when: localInput(Date.now() + 2 * 3600 * 1000) });
   const [formErr, setFormErr] = useState("");
   const now = nowSec();
   const mine = offers.filter((o) => o.tutor.equals(publicKey) && o.mint.equals(PAYMENT_MINT));
@@ -25,7 +25,7 @@ export default function Teach({ onOpenChat }) {
     if (!(Number(form.price) > 0)) return setFormErr("Set a price above zero.");
     if (!(scheduledAt > now + 300)) return setFormErr("Pick a start time at least a few minutes from now.");
     setFormErr("");
-    act("Session offer posted", "", (p) => createOffer(p, { topic: form.topic.trim(), price: form.price, scheduledAt }));
+    act("Session offer posted", "", (p) => createOffer(p, { topic: form.topic.trim(), price: form.price, scheduledAt, description: form.description }));
   };
 
   if (!myProfile) {
@@ -66,6 +66,9 @@ export default function Teach({ onOpenChat }) {
           <div className="surface-pad form-stack">
             <label className="field">What will you teach?
               <input maxLength={64} placeholder="e.g. SN1 vs SN2 reactions" value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} />
+            </label>
+            <label className="field">Service description
+              <textarea rows={5} maxLength={3000} placeholder="Describe what students will learn, your teaching approach, and what the session includes." value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} />
             </label>
             <div className="field-row">
               <label className="field">Price ({TOKEN_SYMBOL})

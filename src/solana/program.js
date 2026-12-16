@@ -7,7 +7,10 @@ import {
   createAssociatedTokenAccountIdempotentInstruction,
 } from "@solana/spl-token";
 import idl from "../idl/peer_tutor.json";
+import { profilePda, offerPda, vaultPda } from './escrowAccounts.js';
 import { PROGRAM_ID, PAYMENT_MINT, toUnits } from "./config.js";
+import { readTutorNames } from "./tutorMetadata.js";
+import { prepareDocument, writeDocument } from "./chainDocuments.js";
 import { isBookOffer } from "../../shared/bookLoop.js";
 
 // Read-only wallet so we can list offers before anyone connects.
@@ -24,14 +27,7 @@ export function getProgram(connection, wallet) {
   return new Program(idl, provider);
 }
 
-// ---- PDAs (must match the seeds in lib.rs) ----
-const u64le = (bn) => bn.toArrayLike(Buffer, "le", 8);
-export const profilePda = (tutor) =>
-  PublicKey.findProgramAddressSync([Buffer.from("profile"), tutor.toBuffer()], PROGRAM_ID)[0];
-export const offerPda = (tutor, offerId) =>
-  PublicKey.findProgramAddressSync([Buffer.from("offer"), tutor.toBuffer(), u64le(offerId)], PROGRAM_ID)[0];
-export const vaultPda = (offer) =>
-  PublicKey.findProgramAddressSync([Buffer.from("vault"), offer.toBuffer()], PROGRAM_ID)[0];
+export { profilePda, offerPda, vaultPda } from './escrowAccounts.js';
 const ata = (mint, owner) => getAssociatedTokenAddressSync(mint, owner);
 
 // ---- Reading ----
@@ -65,9 +61,10 @@ export async function fetchOffers(program) {
 
 export async function fetchProfiles(program) {
   const all = await program.account.tutorProfile.all();
+  const names = await readTutorNames(program.provider.connection);
   const map = {};
   for (const { account: p } of all) {
-    map[p.authority.toBase58()] = mapProfile(p);
+    map[p.authority.toBase58()] = { ...mapProfile(p), name: names[p.authority.toBase58()] || p.name };
   }
   return map;
 }
@@ -81,6 +78,7 @@ export async function fetchTutorDetails(program, tutor) {
     ? mapProfile(await program.account.tutorProfile.fetch(profilePda(tutor)))
     : null;
   const offers = tutorOffers.map(mapOffer).filter((offer) => !isBookOffer(offer)).sort((a, b) => b.scheduledAt - a.scheduledAt);
+  if (profile) profile.name = (await readTutorNames(program.provider.connection))[tutor.toBase58()] || profile.name;
   if (profile) profile.sessions = offers.filter((offer) => offer.status === "completed").length;
   return { profile, offers };
 }
@@ -104,10 +102,11 @@ export const createProfile = (program, name) => {
     .rpc();
 };
 
-export const createOffer = async (program, { topic, price, scheduledAt, memo, profileName }) => {
+export const createOffer = async (program, { topic, price, scheduledAt, memo, profileName, description = "" }) => {
   const tutor = program.provider.publicKey;
   const offerId = new BN(Date.now());
   const offer = offerPda(tutor, offerId);
+  if (description.trim().length > 3000) throw Error('Describe your service within 3,000 characters.');
   const instructions = [];
   if (profileName && !await program.provider.connection.getAccountInfo(profilePda(tutor), "confirmed")) {
     instructions.push(await program.methods.createProfile(profileName).accounts({
@@ -122,7 +121,7 @@ export const createOffer = async (program, { topic, price, scheduledAt, memo, pr
       data: Buffer.from(memo, "utf8"),
     }));
   }
-  return program.methods
+  const offerBuilder = program.methods
     .createOffer(offerId, topic, new BN(toUnits(price)), new BN(scheduledAt))
     .accounts({
       profile: profilePda(tutor),
@@ -132,9 +131,12 @@ export const createOffer = async (program, { topic, price, scheduledAt, memo, pr
       tutor,
       tokenProgram: TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
-    })
-    .preInstructions(instructions)
-    .rpc();
+    });
+  if (description.trim()) {
+    const document = await prepareDocument(tutor, 'service-description', { offer: offer.toBase58(), description: description.trim() });
+    return writeDocument(program, document, [offer], { instructions: [...instructions, await offerBuilder.instruction()] });
+  }
+  return offerBuilder.preInstructions(instructions).rpc();
 };
 
 export const cancelOffer = (program, o) => {
